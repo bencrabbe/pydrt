@@ -1,0 +1,23 @@
+# Stage 2: quantifiers, with higher-order types compiled into hypotheses.
+#
+# Labels play the part of case marking, as in a free-word-order language:
+#   e_s  a subject (nominative)       e_o  an object (accusative)
+#   t_n  the proposition a noun makes of its argument ("x is a student"),
+#        so that a noun can only be a determiner's restrictor, never its
+#        nuclear scope.
+# A determiner agrees in case with its noun: every and student are
+# nominative here, a and book accusative.
+
+define student = {"john", "mary"};
+define book = {"waverley", "ivanhoe"};
+define read = {("john", "waverley"), ("mary", "ivanhoe")};   # read x y: x read y
+
+every : (e_s -> t_n) -> (e_s -> t) -> t =
+    (lambda (P Q) forall (lambda (x) implies (P x) (Q x)));
+a : (e_o -> t_n) -> (e_o -> t) -> t =
+    (lambda (P Q) exists (lambda (y) and (P y) (Q y)));
+student : e_s -> t_n = student;
+book : e_o -> t_n = book;
+read : e_o -> e_s -> t = (lambda (y x) read x y);
+john : e_s = "john";
+waverley : e_o = "waverley"

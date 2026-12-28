@@ -1,0 +1,92 @@
+# Exercise 3: modifiers of nouns (see doc/tutorial.pdf).
+#   python -m usem usem/tutorial/ex3.usem
+
+# sentences denote boxes
+axiom d;
+
+# ------------------------------------------------------------- model
+define student = {"john", "mary"};
+define teacher = {"sue"};
+define sleeps = {"john", "mary", "sue"};
+define smokes = {"sue", "mary"};
+define book = {"waverley", "ivanhoe"};
+define reads = {("john", "waverley"), ("mary", "ivanhoe")};      # reads x y: x reads y
+define likes = {("john", "mary"), ("sue", "john"), ("sue", "dummy"), ("mary", "waverley")};
+define lazy = {"john"};
+define red = {"waverley"};
+define fake = {"dummy"};        # the dummy looks like a book
+define city = {"paris", "london"};
+define in = {("john", "paris"), ("sue", "london"), ("waverley", "paris")};   # in x z: x is in z
+
+# --------- exercise 1: names, intransitive verbs, nouns, determiners
+entry john[pos=PN] : e = "john";
+entry mary[pos=PN] : e = "mary";
+entry sue[pos=PN] : e = "sue";
+entry sleeps[pos=V] : e -> d = (lambda (x) cond (sleeps x));
+entry smokes[pos=V] : e -> d = (lambda (x) cond (smokes x));
+entry student[pos=N] : e -> d = (lambda (x) cond (student x));
+entry teacher[pos=N] : e -> d = (lambda (x) cond (teacher x));
+entry every[pos=DET] : (e -> d) -> (e -> d) -> d = (lambda (P Q) imp P Q);
+entry a[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry no[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) neg (new (lambda (x) merge (P x) (Q x))));
+
+# -------------------------------------- exercise 2: transitive verbs
+entry likes[pos=V] : e -> e -> d = (lambda (x y) cond (likes x y));
+entry reads[pos=V] : e -> e -> d = (lambda (x y) cond (reads x y));
+entry book[pos=N] : e -> d = (lambda (x) cond (book x));
+
+# ------------------------------------ exercise 3: modifiers of nouns
+# a modifier adds its property M to the property P that it modifies
+define mod = (lambda (M P x) merge (P x) (M x));
+entry lazy[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (lazy x));
+entry red[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (red x));
+# not intersective
+entry fake[pos=A, mod=yes] : (e -> d) -> e -> d =
+    (lambda (P x) merge (neg (P x)) (cond (fake x)));
+entry paris[pos=PN] : e = "paris";
+entry london[pos=PN] : e = "london";
+entry city[pos=N] : e -> d = (lambda (x) cond (city x));
+entry in[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (in x z)));
+# predicates, after the copula
+entry lazy[pos=A, use=pred] : e -> d = (lambda (x) cond (lazy x));
+entry red[pos=A, use=pred] : e -> d = (lambda (x) cond (red x));
+entry in[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (in x z));
+entry is[pos=COP] : (e -> d) -> e -> d = (lambda (P x) P x);
+
+# ------------------------------------------------------------ scores
+# a noun is the restrictor of the determiner just before it
+rule [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 3;
+# functors are close to their arguments
+rule [] -*-> [] = -0.5 * dist;
+# subject on the left, object on the right
+rule [pos=V] -0-> [] {dir=left} = 2;
+rule [pos=V] -1-> [] {dir=right} = 2;
+# case, when it is given, decides
+rule [pos=V] -0-> [case=nom] = 5;
+rule [pos=V] -1-> [case=acc] = 5;
+# surface scope, mildly
+rule [pos=DET] -1-> [pos=DET] {dir=right} = 1;
+# an adjective takes what follows it: another adjective, or the noun
+rule [pos=A] -0-> [pos=A] {dir=right, dist=1} = 4;
+rule [pos=A] -0-> [pos=N] {dir=right} = 3;
+rule [pos=DET] -0-> [pos=A] {dir=right, dist=1} = 4;
+# a modified noun gives its argument to the modifier
+rule [pos=N] -0-> [kind=hyp, mod=yes] = 3;
+# a noun with an adjective can be modified again
+rule [pos=A] -1-> [kind=hyp, mod=yes] {dir=right} = 5;
+# the object of a preposition is on its right, what it modifies on its left
+rule [pos=P] -0-> [] {dir=right} = 2;
+rule [pos=P] -1-> [] {dir=left} = 4;
+# a modified verb gives its subject to the preposition
+rule [pos=V] -0-> [kind=hyp, binder=in, bslot=1] {dir=right} = 4;
+# a verb is not a restrictor
+rule [pos=DET] -0-> [pos=V] = -3;
+# the subject of the copula is on its left, the predicate on its right
+rule [pos=COP] -0-> [] {dir=right} = 2;
+rule [pos=COP] -1-> [] {dir=left} = 2;
+rule [use=pred] -0-> [kind=hyp, binder=is] = 3;
+rule [pos=DET] -0-> [use=pred] = -3;
+rule [pos=DET] -0-> [pos=COP] = -3

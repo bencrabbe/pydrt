@@ -1,0 +1,7 @@
+# Stage 1: first-order types only. Roles are told apart by labels on the
+# atoms (case marking, in effect): e_s a subject, e_o an object.
+define read = {("john", "mary")};          # read x y: x reads y
+
+john : e_s = "john";
+mary : e_o = "mary";
+reads : e_o -> e_s -> t = (lambda (y x) read x y)

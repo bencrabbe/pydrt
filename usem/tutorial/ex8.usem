@@ -1,0 +1,162 @@
+# Exercise 8: relative clauses (see doc/tutorial.pdf).
+#   python -m usem usem/tutorial/ex8.usem
+
+# sentences denote boxes
+axiom d;
+
+# ------------------------------------------------------------- model
+define student = {"john", "mary"};
+define teacher = {"sue"};
+define sleeps = {"john", "mary", "sue", "chiquita"};
+define smokes = {"sue", "mary"};
+define book = {"waverley", "ivanhoe"};
+define reads = {("john", "waverley"), ("mary", "ivanhoe")};      # reads x y: x reads y
+define lazy = {"john"};
+define red = {"waverley"};
+define fake = {"dummy"};        # the dummy looks like a book
+define city = {"paris", "london"};
+define in = {("john", "paris"), ("sue", "london"), ("waverley", "paris")};   # in x z: x is in z
+define farmer = {"pedro"};
+define donkey = {"chiquita"};
+define owns = {("pedro", "chiquita")};
+define feeds = {("pedro", "chiquita")};
+define likes = {("john", "mary"), ("sue", "john"), ("sue", "dummy"), ("mary", "waverley"),
+                ("chiquita", "pedro"), ("pedro", "chiquita")};
+
+# ----------------------------------- exercise 6: names, as definites
+entry john[pos=PN] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "john"))) Q);
+entry mary[pos=PN] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "mary"))) Q);
+entry sue[pos=PN] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "sue"))) Q);
+entry pedro[pos=PN] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "pedro"))) Q);
+entry paris[pos=PN] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "paris"))) Q);
+entry london[pos=PN] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "london"))) Q);
+
+# --------- exercise 1: intransitive verbs, nouns, determiners
+entry sleeps[pos=V] : e -> d = (lambda (x) cond (sleeps x));
+entry smokes[pos=V] : e -> d = (lambda (x) cond (smokes x));
+entry student[pos=N] : e -> d = (lambda (x) cond (student x));
+entry teacher[pos=N] : e -> d = (lambda (x) cond (teacher x));
+entry every[pos=DET] : (e -> d) -> (e -> d) -> d = (lambda (P Q) imp P Q);
+entry a[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry no[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) neg (new (lambda (x) merge (P x) (Q x))));
+
+# -------------------------------------- exercise 2: transitive verbs
+entry likes[pos=V] : e -> e -> d = (lambda (x y) cond (likes x y));
+entry reads[pos=V] : e -> e -> d = (lambda (x y) cond (reads x y));
+entry book[pos=N] : e -> d = (lambda (x) cond (book x));
+
+# ------------------------------------ exercise 3: modifiers of nouns
+# a modifier adds its property M to the property P that it modifies
+define mod = (lambda (M P x) merge (P x) (M x));
+entry lazy[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (lazy x));
+entry red[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (red x));
+# not intersective
+entry fake[pos=A, mod=yes] : (e -> d) -> e -> d =
+    (lambda (P x) merge (neg (P x)) (cond (fake x)));
+entry city[pos=N] : e -> d = (lambda (x) cond (city x));
+entry in[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (in x z)));
+# predicates, after the copula
+entry lazy[pos=A, use=pred] : e -> d = (lambda (x) cond (lazy x));
+entry red[pos=A, use=pred] : e -> d = (lambda (x) cond (red x));
+entry in[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (in x z));
+entry is[pos=COP] : (e -> d) -> e -> d = (lambda (P x) P x);
+
+# ------------------------------------------ exercise 4: coordination
+# coordination of sentences, of verb phrases, of names
+entry and[pos=C, conj=s] : d -> d -> d = (lambda (K L) merge K L);
+entry and[pos=C, conj=vp] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (P Q x) merge (P x) (Q x));
+entry and[pos=C, conj=np] : e -> e -> (e -> d) -> d =
+    (lambda (x y P) merge (P x) (P y));
+
+# ---------------------------------------------- exercise 5: pronouns
+entry owns[pos=V] : e -> e -> d = (lambda (x y) cond (owns x y));
+entry feeds[pos=V] : e -> e -> d = (lambda (x y) cond (feeds x y));
+entry farmer[pos=N] : e -> d = (lambda (x) cond (farmer x));
+entry donkey[pos=N] : e -> d = (lambda (x) cond (donkey x));
+entry it[pos=PRO, accom=no] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry he[pos=PRO, accom=no] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry she[pos=PRO, accom=no] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry him[pos=PRO, accom=no] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+
+# --------------------------------------------- exercise 6: definites
+entry the[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) merge (cond (x == coref)) (P x)) Q);
+
+# ------------------------ exercise 7: demonstratives and possessives
+entry this[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) merge (cond (x == coref)) (P x)) Q);
+entry his[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) pre (lambda (z) cond (z == coref))
+                                      (lambda (z) merge (P x) (cond (owns z x)))) Q);
+entry her[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) pre (lambda (z) cond (z == coref))
+                                      (lambda (z) merge (P x) (cond (owns z x)))) Q);
+
+# -------------------------------------- exercise 8: relative clauses
+entry who[pos=REL, rel=yes] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (R P x) merge (P x) (R x));
+entry that[pos=REL, rel=yes] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (R P x) merge (P x) (R x));
+
+# ------------------------------------------------------------ scores
+# a noun is the restrictor of the determiner just before it
+rule [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 3;
+# functors are close to their arguments
+rule [] -*-> [] = -0.5 * dist;
+# subject on the left, object on the right
+rule [pos=V] -0-> [] {dir=left} = 2;
+rule [pos=V] -1-> [] {dir=right} = 2;
+# case, when it is given, decides
+rule [pos=V] -0-> [case=nom] = 5;
+rule [pos=V] -1-> [case=acc] = 5;
+# surface scope, mildly
+rule [pos=DET] -1-> [pos=DET] {dir=right} = 1;
+# an adjective takes what follows it: another adjective, or the noun
+rule [pos=A] -0-> [pos=A] {dir=right, dist=1} = 4;
+rule [pos=A] -0-> [pos=N] {dir=right} = 3;
+rule [pos=DET] -0-> [pos=A] {dir=right, dist=1} = 4;
+# a modified noun gives its argument to the modifier
+rule [pos=N] -0-> [kind=hyp, mod=yes] = 3;
+# a noun with an adjective can be modified again
+rule [pos=A] -1-> [kind=hyp, mod=yes] {dir=right} = 5;
+# the object of a preposition is on its right, what it modifies on its left
+rule [pos=P] -0-> [] {dir=right} = 2;
+rule [pos=P] -1-> [] {dir=left} = 4;
+# a modified verb gives its subject to the preposition
+rule [pos=V] -0-> [kind=hyp, binder=in, bslot=1] {dir=right} = 4;
+# a verb is not a restrictor
+rule [pos=DET] -0-> [pos=V] = -3;
+# the subject of the copula is on its left, the predicate on its right
+rule [pos=COP] -0-> [] {dir=right} = 2;
+rule [pos=COP] -1-> [] {dir=left} = 2;
+rule [use=pred] -0-> [kind=hyp, binder=is] = 3;
+rule [pos=DET] -0-> [use=pred] = -3;
+rule [pos=DET] -0-> [pos=COP] = -3;
+# conjuncts are on both sides of the conjunction
+rule [pos=C] -0-> [] {dir=left} = 2;
+rule [pos=C] -1-> [] {dir=right} = 2;
+# coordinated verbs share their subject
+rule [pos=V] -0-> [kind=hyp, binder=and, conj=vp] = 5;
+# a determiner takes the relative pronoun, which takes the noun before it
+rule [pos=DET] -0-> [pos=REL] {dir=right} = 3;
+rule [pos=REL] -1-> [pos=N] {dir=left, dist=1} = 4;
+rule [pos=N] -0-> [kind=hyp, rel=yes, bslot=1] {dir=right, dist=1} = 3;
+# the clause follows; its gap is the subject of the verb next to the relative
+# pronoun, or else the object
+rule [pos=REL] -0-> [] {dir=right} = 2;
+rule [pos=V] -0-> [kind=hyp, rel=yes, bslot=0] {dir=left, dist=1} = 2;
+rule [pos=V] -1-> [kind=hyp, rel=yes, bslot=0] {dir=left} = 3

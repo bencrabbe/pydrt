@@ -1,0 +1,2764 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xcolor}
+\usepackage{fvextra}
+\usepackage[most]{tcolorbox}
+\usepackage[authoryear,round]{natbib}
+\bibpunct{(}{)}{;}{a}{}{,}              % (Kamp and Reyle 1993)
+\setlength{\bibsep}{4pt}
+\usepackage{xr-hyper}
+\usepackage[colorlinks,allcolors=blue!55!black]{hyperref}
+\externaldocument[T:]{usem}
+
+\usepackage{pmboxdraw}
+% characters printed by drterm, one typewriter character wide
+\newcommand{\ttsym}[1]{\makebox[\fontcharwd\font`x][c]{\ensuremath{#1}}}
+\DeclareUnicodeCharacter{2200}{\ttsym{\forall}}
+\DeclareUnicodeCharacter{2203}{\ttsym{\exists}}
+\DeclareUnicodeCharacter{2227}{\ttsym{\wedge}}
+\DeclareUnicodeCharacter{2228}{\ttsym{\vee}}
+\DeclareUnicodeCharacter{2192}{\ttsym{\rightarrow}}
+\DeclareUnicodeCharacter{21D2}{\ttsym{\Rightarrow}}
+\DeclareUnicodeCharacter{00AC}{\ttsym{\neg}}
+\DeclareUnicodeCharacter{2295}{\ttsym{\oplus}}
+\DeclareUnicodeCharacter{03C0}{\ttsym{\pi}}
+
+% repl: a drterm session (checked by tests/test_tutorial.py)
+% grammar: statements of the exercise's file
+\DefineVerbatimEnvironment{repl}{Verbatim}{fontsize=\footnotesize,frame=leftline,
+  framerule=1.2pt,rulecolor=\color{blue!55!black},framesep=8pt,breaklines,breakanywhere=false}
+\DefineVerbatimEnvironment{grammar}{Verbatim}{fontsize=\footnotesize,frame=leftline,
+  framerule=1.2pt,rulecolor=\color{orange!80!black},framesep=8pt,breaklines}
+% no page break inside a box, nor between a sentence and its first reading
+\makeatletter
+\newcommand{\replglue}[1]{\interlinepenalty=\ifnum
+  \pdfmatch{^([^a-z0-9]|stored|1[.] |k = |arcs = |[0-9]+ reading)}{\detokenize\expandafter{#1}}=1 10000 \else 0 \fi\relax}
+\apptocmd{\FV@ListProcessLine@ii}{\replglue{#1}}{}{\ERROR}
+\apptocmd{\FV@ListProcessLine@iii}{\replglue{#1}}{}{\ERROR}
+\apptocmd{\FV@ListProcessLine@iv}{\replglue{#1}}{}{\ERROR}
+% fvextra puts glue between the lines: forbid a break there, only the penalties above decide
+\def\FV@ListProcessLine@i#1{%
+  \setbox\@tempboxa=\hbox{\ifvoid\@labels\else
+    \hbox to \z@{\kern\@totalleftmargin\box\@labels\hss}\fi\FV@ListProcessLine{#1}}%
+  \box\@tempboxa\nobreak\let\FV@ProcessLine\FV@ListProcessLine@ii}
+\patchcmd{\FV@ListProcessLine@iii}{\box\@tempboxa}{\box\@tempboxa\nobreak}{}{\ERROR}
+\patchcmd{\FV@ListProcessLine@iv}{\box\@tempboxa}{\box\@tempboxa\nobreak}{}{\ERROR}
+\@beginparpenalty=10000
+\makeatother
+\raggedbottom
+\newtcolorbox{tryit}{colback=gray!5,colframe=gray!60!black,fonttitle=\bfseries,
+  title={Try it},after={\par\nobreak}}
+% a few entry points at the end of each section, on the same page as "Try it"
+\newtcolorbox{further}{colback=green!3,colframe=green!35!black,fonttitle=\bfseries,
+  fontupper=\small,title={Further reading},
+  before={\par\nobreak\vspace{8pt}\noindent}}
+
+\newcommand{\tE}{\mathsf{e}}
+\newcommand{\tT}{\mathsf{t}}
+\newcommand{\tD}{\mathsf{d}}
+\newcommand{\cst}[1]{\mathbf{#1}}
+\newcommand{\sem}[1]{[\![#1]\!]}
+% a box, with a little space around it so that boxes can be nested
+\newcommand{\drs}[2]{\vcenter{\kern2.5pt\hbox{$\,\begin{array}{|l|}\hline #1\\\hline #2\\\hline\end{array}\,$}\kern2.5pt}}
+\newcommand{\goal}[1]{\noindent\textbf{Goal.}\quad #1\par}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\drterm}{\textsf{drterm}}
+
+\title{Writing a grammar with \textsf{drterm}\\[4pt]\large A tutorial in eleven exercises}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+  This tutorial builds a small semantic grammar of English with
+  \drterm{}, the terminal used as the interface to the semantic parser \textsf{usem}. It starts from \emph{John sleeps} and ends with
+  \emph{John read a book on every weekday}, and closes with a test on two pictures. Each exercise takes a
+  linguistic phenomenon, explains its analysis, and translates it in four
+  steps: define a model, write a lexicon, parse, and score the readings. Meanings are discourse representation
+  structures (DRSs) from the start. The formal
+  choices behind the parser are the subject of the companion document,
+  \emph{\textsf{usem}: order-free semantic parsing with typed $\lambda$-terms},
+  called the \emph{technical document} below.
+\end{abstract}
+
+\setcounter{tocdepth}{1}
+\tableofcontents
+
+%======================================================================
+\setcounter{section}{-1} % exercise n is section n
+\section{Before starting}
+
+\subsection{What a grammar is made of}
+
+A sentence is given a meaning by combining the meanings of its words, and the
+only operation is the application of a function to an argument. To study a
+linguistic phenomenon with \textsf{usem}, we always go through the same four
+steps, and each exercise follows them.
+\begin{enumerate}
+  \item \textbf{Define a model.} A model is a small world: it says who the
+    students are, who sleeps, who likes whom. Sentences are true or false in
+    this world, which is the simplest way to check that a meaning is the
+    intended one.
+  \item \textbf{Write a lexicon.} An entry gives a word a \emph{type}, which
+    says what the word can combine with, and a \emph{meaning}, which is a
+    $\lambda$-term of this type.
+  \item \textbf{Parse.} The parser finds \emph{all} the ways to combine the words, using
+    each of them exactly once. It does not look at word order. A sentence
+    therefore has several \emph{readings}, some of which are not possible in English.
+  \item \textbf{Score the readings.} Word order, agreement and case are
+    preferences. They are written as \emph{scoring rules}, which rank the
+    readings and put the intended one first.
+\end{enumerate}
+There are no syntactic rules: the grammar is the lexicon and the scoring rules.
+
+\subsection{Meanings are boxes}
+\label{sec:boxes}
+
+The meanings of sentences are written as in Discourse Representation Theory
+(DRT; \citealp{kamp93}). A sentence denotes a \emph{discourse
+representation structure} (DRS), or \emph{box}. A box has two parts: the
+\emph{referents} that the sentence introduces, and the \emph{conditions} that it
+states about them. \emph{A student sleeps} introduces a referent $x$, and says that $x$ is a student and
+that $x$ sleeps:
+\[
+  \drs{x}{\cst{student}(x)\\\cst{sleep}(x)}
+\]
+The box is true in a model if we can find an entity for each referent such
+that all the conditions hold. A condition can itself contain boxes. \emph{Every student
+sleeps} is an implication between two boxes:
+\[
+  \drs{~}{\drs{x}{\cst{student}(x)}\Rightarrow\drs{~}{\cst{sleep}(x)}}
+\]
+It is true if every way to make the first box true also makes
+the second one true. \emph{No student sleeps} is a negation, which is true if there is no way to make the inner box true:
+\[
+  \drs{~}{\neg\drs{x}{\cst{student}(x)\\\cst{sleep}(x)}}
+\]
+The upper part of a box is empty when the box introduces no referent.
+
+These are the truth conditions of first-order logic. The interest of boxes is
+that they keep a list of referents, which the next sentences can use:
+\emph{a student sleeps. She smokes}. We will need this from exercise~5 on.
+
+\subsection{Writing boxes and types in \drterm{}}
+
+There are three basic types: \code{e} for entities, \code{t} for the truth
+values of formulas, and \code{d} for boxes. An arrow makes a function:
+\code{e -> d} is the type of a function from entities to boxes. Terms are written with parentheses, and the
+function comes first: \code{(lambda (x) sleeps x)} is $\lambda x.\,\cst{sleeps}(x)$. Boxes are built with
+the following constants:
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  term & meaning & box\\
+  \midrule
+  \code{cond} $\varphi$ & a condition & $\drs{~}{\varphi}$\\
+  \code{merge} $K\,K'$ & the union of two boxes & $K\oplus K'$\\
+  \code{new (lambda (x)} $K$\code{)} & a new referent in $K$ & $\drs{x}{~}\oplus K$\\
+  \code{neg} $K$ & a negation & $\drs{~}{\neg K}$\\
+  \code{imp (lambda (x)} $K$\code{) (lambda (x)} $K'$\code{)} & an implication & $\drs{~}{(\drs{x}{~}\oplus K)\Rightarrow K'}$\\
+  \bottomrule
+\end{tabular}
+\end{center}
+For example, the box of \emph{a student sleeps} is written
+\begin{verbatim}
+  new (lambda (x) merge (cond (student x)) (cond (sleeps x)))
+\end{verbatim}
+
+\subsection{Running \drterm{}}
+
+Each exercise has a grammar file, which contains everything built so far. The following commands are
+typed in the \code{slc} directory; the first one starts with an empty grammar, and the second one with
+that of exercise~2:
+\begin{verbatim}
+  python -m usem
+  python -m usem usem/tutorial/ex2.usem
+\end{verbatim}
+In this document, an orange line marks an extract of the grammar file, and a blue one a \drterm{} session. The sessions of an exercise are complete: typing the same
+commands in the same order gives the same answers.
+
+\drterm{} draws the boxes. For long texts, \code{:set drs linear} prints them on one line, with a bar between the
+referents and the conditions, as in \code{[x1 | student(x1), sleeps(x1)]}; \code{:set drs box} goes back to the drawings.
+
+\begin{further}
+\begin{itemize}
+  \item \citet{kamp93} is the textbook of DRT. The first two chapters introduce boxes and their truth conditions.
+  \item \citet{sepdrt} give a short overview, free online.
+  \item \citet{winter16} introduces types, functions and models, the tools of this tutorial.
+  \item \citet{blackburn05} show how to compute with meanings: models, $\lambda$-terms, and inference.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 1: simple intransitive sentences}
+% session: empty
+
+\goal{\emph{John sleeps}, \emph{every student sleeps}, \emph{a student sleeps}, \emph{no student sleeps}.}
+
+This exercise starts from an empty \drterm{} session and types everything, to show the four steps in detail.
+
+\subsection{The linguistics}
+
+\paragraph{Names and verbs.} A proper name refers to an entity. An intransitive verb is true of some
+entities and false of others: it denotes a \emph{property}. We see it as a function that waits for its
+subject and returns a box:
+\[
+  \sem{\text{sleeps}}=\lambda x.\,\drs{~}{\cst{sleep}(x)}
+  \qquad\qquad
+  \sem{\text{sleeps}}(\cst{john})=\drs{~}{\cst{sleep}(\cst{john})}
+\]
+
+\paragraph{Nouns.} \emph{Student} is also true of some entities and false of
+others. A noun is a property, like an intransitive verb.
+
+\paragraph{Quantified noun phrases.} \emph{Every student} does not refer to an
+entity: in \emph{every student sleeps}, there is no individual of which we say that
+it sleeps. We compare two properties, being a student and
+sleeping, and say that whatever has the first one has the second one. A
+determiner is thus a relation between two properties~\citep{barwise81}. The first one, given by the noun, is its
+\emph{restrictor}, $P$; the second one, given by the verb phrase, is its \emph{scope}, $Q$:
+\begin{align*}
+  \sem{\text{every}} &= \lambda P.\lambda Q.\,\drs{~}{(\drs{x}{~}\oplus P\,x)\Rightarrow Q\,x}\\
+  \sem{\text{a}} &= \lambda P.\lambda Q.\,\drs{x}{~}\oplus P\,x\oplus Q\,x\\
+  \sem{\text{no}} &= \lambda P.\lambda Q.\,\drs{~}{\neg(\drs{x}{~}\oplus P\,x\oplus Q\,x)}
+\end{align*}
+The roles are reversed with respect to \emph{John sleeps}: the noun phrase
+is now the function, and the verb its argument.
+
+\subsection{The model}
+
+Our first world has three people. Two of them are students, and all three sleep. A property is defined by the set of the entities that have it, and entities are
+written between quotes. \drterm{} answers with the type of what we define:
+\begin{repl}
+drterm> define student = {"john", "mary"}
+student : Entity -> Bool
+drterm> define sleeps = {"john", "mary", "sue"}
+sleeps : Entity -> Bool
+\end{repl}
+
+\subsection{The lexicon}
+
+We first tell \drterm{} that a sentence denotes a box, of type \code{d}. This is the \emph{axiom} of the
+grammar:
+\begin{repl}
+drterm> axiom d
+axiom = d
+\end{repl}
+A lexical entry has the form
+\begin{center}
+  \code{entry WORD[FEATURES] : TYPE = MEANING}
+\end{center}
+The features, such as the part of speech \code{pos=V}, play no role in the meaning; the scoring rules will use them.
+A name has the type \code{e}. A verb and a noun have the type \code{e -> d}, and their meaning puts a condition in a
+box with \code{cond}. The word \code{sleeps} on the left is the word of the sentence; \code{sleeps}
+on the right is the set defined in the model:
+\begin{repl}
+drterm> entry john[pos=PN] : e = "john"
+entry john[pos=PN] : e
+drterm> entry sleeps[pos=V] : e -> d = (lambda (x) cond (sleeps x))
+entry sleeps[pos=V] : e -> d
+drterm> entry student[pos=N] : e -> d = (lambda (x) cond (student x))
+entry student[pos=N] : e -> d
+\end{repl}
+A determiner takes two properties and returns a box, so its type is \code{(e -> d) -> (e -> d) -> d}. The three
+definitions above are translated with \code{imp}, \code{new} and \code{neg}:
+\begin{repl}
+drterm> entry every[pos=DET] : (e -> d) -> (e -> d) -> d = (lambda (P Q) imp P Q)
+entry every[pos=DET] : (e -> d) -> (e -> d) -> d
+drterm> entry a[pos=DET] : (e -> d) -> (e -> d) -> d = (lambda (P Q) new (lambda (x) merge (P x) (Q x)))
+entry a[pos=DET] : (e -> d) -> (e -> d) -> d
+drterm> entry no[pos=DET] : (e -> d) -> (e -> d) -> d = (lambda (P Q) neg (new (lambda (x) merge (P x) (Q x))))
+entry no[pos=DET] : (e -> d) -> (e -> d) -> d
+\end{repl}
+
+\subsection{Parsing}
+
+\code{:parse} prints the best reading of a sentence, and \code{:next} the following ones, one at a time. Each reading comes with its score, which is 0 as long as we have no
+rules, its truth value in the model, and its box. \drterm{} also stores the best reading under a name, $\pi_1$, $\pi_2$, and so on, which will be useful
+in exercise~5. The number of items tells how much work the parser has done:
+\begin{repl}
+drterm> :parse john sleeps
+the best reading (3 items):
+1. 0  = true
+   ┌──────────────┐
+   │              │
+   ├──────────────┤
+   │ sleeps(john) │
+   └──────────────┘
+stored the best reading as π1
+\end{repl}
+\emph{Every student sleeps} has two readings. In the one that we mean, \emph{student} is
+the restrictor and \emph{sleeps} the scope. In the other one, it is the converse: every
+sleeper is a student, which is false in our model, because Sue sleeps and is not a student. The two words have the same
+type, so nothing in the meanings tells which one is the restrictor. The two readings have the same score, and their order is
+arbitrary. Here the parser starts with the wrong one, and we get the other one with \code{:next}:
+\begin{repl}
+drterm> :parse every student sleeps
+the best reading (12 items):
+1. 0  = false
+   ┌──────────────────────────────────┐
+   │                                  │
+   ├──────────────────────────────────┤
+   │ ┌────────────┐   ┌─────────────┐ │
+   │ │ x1         │   │             │ │
+   │ ├────────────┤ ⇒ ├─────────────┤ │
+   │ │ sleeps(x1) │   │ student(x1) │ │
+   │ └────────────┘   └─────────────┘ │
+   └──────────────────────────────────┘
+stored the best reading as π2
+drterm> :next
+2. 0  = true
+   ┌──────────────────────────────────┐
+   │                                  │
+   ├──────────────────────────────────┤
+   │ ┌─────────────┐   ┌────────────┐ │
+   │ │ x1          │   │            │ │
+   │ ├─────────────┤ ⇒ ├────────────┤ │
+   │ │ student(x1) │   │ sleeps(x1) │ │
+   │ └─────────────┘   └────────────┘ │
+   └──────────────────────────────────┘
+\end{repl}
+
+\subsection{Scoring the readings}
+
+\paragraph{Connections.} In English, the word order tells us which reading is meant: the restrictor is the noun that follows the
+determiner. To write this as a rule, we need to know what the parser
+connects. Every function has numbered \emph{slots}, one per argument, starting from 0. The slot 0 of
+\emph{every} is its restrictor, and its slot 1 its scope. The words
+that fill these slots, \emph{student} and \emph{sleeps}, are functions themselves, and wait for an
+entity. This entity is the referent $x$ that the determiner introduces. The parser represents it by a \emph{hypothesis}, a silent word that
+fills the slot 0 of the noun or of the verb. A determiner brings two hypotheses, one
+for its restrictor (\code{bslot=0}) and one for its scope (\code{bslot=1}). Section~\ref{T:sec:decomp} of the technical document explains
+where they come from. The command \code{:nodes} shows them, as \code{h1} and \code{h2}, with the features that the
+rules can use:
+\begin{repl}
+drterm> :nodes every student sleeps
+   1 every                 d<h1> -> d<h2> -> d         [pos=DET, word=every, lemma=every, i=1]
+   2 student               e -> d                      [pos=N, word=student, lemma=student, i=2]
+   3 sleeps                e -> d                      [pos=V, word=sleeps, lemma=sleeps, i=3]
+   hypothesis store
+  h1 x1, slot 0 of 1       e                           [binder=every, bslot=0, i=1]
+  h2 x2, slot 1 of 1       e                           [binder=every, bslot=1, i=1]
+\end{repl}
+
+\paragraph{A rule.} A scoring rule adds a weight to each connection that matches a pattern. It has the form
+\begin{center}
+  \code{rule [FUNCTION] -SLOT-> [ARGUMENT] \{POSITION\} = WEIGHT}
+\end{center}
+We want to say that a noun is the restrictor of the determiner
+just before it. In terms of connections, the noun (\code{pos=N}) takes, in its slot 0, the restrictor hypothesis (\code{bslot=0}) of the word on its
+left at distance~1. The position of a hypothesis is that of its determiner:
+\begin{repl}
+drterm> rule [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 3
+rule [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 3
+\end{repl}
+The score of a reading is the sum of the weights of its connections. The intended reading now has the score 3. With \code{:set arcs why}, \drterm{} lists the connections below the box, with
+the weight of each one and the rule that gives it:
+\begin{repl}
+drterm> :set arcs why
+arcs = why
+drterm> :parse every student sleeps
+the best reading (11 items):
+1. 3  = true
+   ┌──────────────────────────────────┐
+   │                                  │
+   ├──────────────────────────────────┤
+   │ ┌─────────────┐   ┌────────────┐ │
+   │ │ x1          │   │            │ │
+   │ ├─────────────┤ ⇒ ├────────────┤ │
+   │ │ student(x1) │   │ sleeps(x1) │ │
+   │ └─────────────┘   └────────────┘ │
+   └──────────────────────────────────┘
+   1:every -0-> 2:student  0
+   1:every -1-> 3:sleeps  0
+   2:student -0-> h1  3  [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 3
+   3:sleeps -0-> h2  0
+stored the best reading as π3
+drterm> :next
+2. 0  = false
+   ┌──────────────────────────────────┐
+   │                                  │
+   ├──────────────────────────────────┤
+   │ ┌────────────┐   ┌─────────────┐ │
+   │ │ x1         │   │             │ │
+   │ ├────────────┤ ⇒ ├─────────────┤ │
+   │ │ sleeps(x1) │   │ student(x1) │ │
+   │ └────────────┘   └─────────────┘ │
+   └──────────────────────────────────┘
+   1:every -0-> 3:sleeps  0
+   1:every -1-> 2:student  0
+   2:student -0-> h2  0
+   3:sleeps -0-> h1  0
+drterm> :set arcs off
+arcs = off
+\end{repl}
+The second reading is still there, with a lower score. This is a principle of
+\textsf{usem}: grammatical preferences rank the readings and never exclude them.
+
+\begin{tryit}
+\begin{itemize}
+  \item Parse \emph{a student sleeps}, and ask for the next reading. \drterm{} skips it, because it has the same box. Why
+    do \emph{student} and \emph{sleeps} play the same role with \emph{a}, and not with \emph{every}?
+  \item Add \emph{Mary}, \emph{Sue}, \emph{teacher} and \emph{smokes} to the model and to the lexicon, or load \code{ex1.usem}, which
+    has them. Change the model so that \emph{no student smokes} becomes true.
+  \item Write entries for \emph{everyone} and \emph{someone}, of type
+    \code{(e -> d) -> d}.
+  \item Parse \emph{every unicorn sleeps} with \code{define unicorn = \{\}}.
+    Is the truth value what you expect as a speaker of English?
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet{barwise81} is the classical paper on determiners as relations between properties.
+  \item \citet{sepgq} surveys what came out of it, free online.
+  \item \citet[chap.~6]{heim98} explains step by step why \emph{every student} is not an entity.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 2: transitive verbs and quantification}
+% session: ex2
+
+\goal{\emph{Sue likes John}, \emph{John likes every teacher}, \emph{every student reads a book}
+and its two readings.}
+
+\subsection{The linguistics}
+
+\paragraph{Relations.} A transitive verb is a relation between two entities.
+It is a function that waits for two arguments, and we have to decide which one
+comes first. In this tutorial, slot 0 is the subject and slot 1 the object.
+
+\paragraph{Quantified objects.} In \emph{John likes every teacher}, the verb expects
+an entity as its object, and finds a quantified noun phrase. In Montague's tradition, this requires a more complex type for
+the verb or for the noun phrase, or a movement of the noun phrase~\citep{heim98}. Here, there is
+nothing to add. The verb takes the hypothesis of \emph{every} as its
+object, exactly as it took it as its subject in exercise~1.
+
+\paragraph{Scope.} A sentence with two quantifiers is ambiguous.
+\emph{Every student reads a book} may mean that each student reads some
+book, possibly a different one, or that there is one book that they all read. The verb has the same arguments in both cases. The
+difference is which determiner is in the scope of the other one, and it shows in the place of
+the book's referent, inside or outside the implication:
+\begin{align*}
+  &\drs{~}{\drs{x}{\cst{student}(x)}\Rightarrow\drs{y}{\cst{book}(y)\\\cst{read}(x,y)}}\\
+  &\drs{y}{\cst{book}(y)\\\drs{x}{\cst{student}(x)}\Rightarrow\drs{~}{\cst{read}(x,y)}}
+\end{align*}
+
+\subsection{The model}
+
+A relation is defined by a set of pairs, the subject first. We want a model that separates the
+two readings above: John and Mary both read, but not the same book. The first reading should
+be true and the second one false:
+\begin{grammar}
+define book = {"waverley", "ivanhoe"};
+define reads = {("john", "waverley"), ("mary", "ivanhoe")};
+define likes = {("john", "mary"), ("sue", "john"), ("mary", "waverley")};
+\end{grammar}
+
+\subsection{The lexicon}
+
+A transitive verb has the type \code{e -> e -> d}. Its first variable is the subject and the
+second one the object. The new noun is like \emph{student}, and the determiners do not
+change:
+\begin{grammar}
+entry likes[pos=V] : e -> e -> d = (lambda (x y) cond (likes x y));
+entry reads[pos=V] : e -> e -> d = (lambda (x y) cond (reads x y));
+entry book[pos=N] : e -> d = (lambda (x) cond (book x));
+\end{grammar}
+
+\subsection{Parsing and scoring}
+
+The grammar file contains the scoring rules, so the readings come out ranked. We first explain the rules, and then look at the
+result.
+
+\paragraph{Subject and object.} The two slots of the verb expect an
+entity, so \emph{Sue likes John} has two readings. In English, the position tells who likes whom: the subject is on the left of the
+verb and the object on its right. In a rule, \code{[]} matches any word:
+\begin{grammar}
+rule [pos=V] -0-> [] {dir=left} = 2;
+rule [pos=V] -1-> [] {dir=right} = 2;
+\end{grammar}
+
+\paragraph{Distance.} Words that are connected tend to be close to each other. This is well documented across languages, and will help to
+choose between attachments. The weight of a rule can be an
+expression over the distance, and \code{*} stands for any slot:
+\begin{grammar}
+rule [] -*-> [] = -0.5 * dist;
+\end{grammar}
+
+\paragraph{Scope.} All other things being equal, speakers prefer the scope that follows the order of the words. A
+small weight is enough. The rule says that a determiner likes to have in its scope (slot~1) a determiner on its
+right:
+\begin{grammar}
+rule [pos=DET] -1-> [pos=DET] {dir=right} = 1;
+\end{grammar}
+
+\paragraph{Case.} In a language with case, the endings indicate the subject and the
+object, and the order of words is freer. A last pair of rules lets the case, when it is given, decide. Their weight is greater than that of the
+positions, so case wins over order:
+\begin{grammar}
+rule [pos=V] -0-> [case=nom] = 5;
+rule [pos=V] -1-> [case=acc] = 5;
+\end{grammar}
+
+\paragraph{Results.} With \code{:set k 2}, \code{:parse} prints the two best readings of each sentence at once. The first two sentences have the intended reading in first position. Both readings of \emph{John likes
+every teacher} are false, since Sue is a teacher that John does not like, and the second one says that John only likes teachers:
+\begin{repl}
+drterm> :set k 2
+k = 2
+drterm> :parse sue likes john
+the 2 best readings (6 items):
+1. 3  = true
+   ┌──────────────────┐
+   │                  │
+   ├──────────────────┤
+   │ likes(sue, john) │
+   └──────────────────┘
+2. -1  = false
+   ┌──────────────────┐
+   │                  │
+   ├──────────────────┤
+   │ likes(john, sue) │
+   └──────────────────┘
+stored the best reading as π1
+drterm> :parse john likes every teacher
+the 2 best readings (17 items):
+1. 4.5  = false
+   ┌───────────────────────────────────────┐
+   │                                       │
+   ├───────────────────────────────────────┤
+   │ ┌─────────────┐   ┌─────────────────┐ │
+   │ │ x1          │   │                 │ │
+   │ ├─────────────┤ ⇒ ├─────────────────┤ │
+   │ │ teacher(x1) │   │ likes(john, x1) │ │
+   │ └─────────────┘   └─────────────────┘ │
+   └───────────────────────────────────────┘
+2. 1.5  = false
+   ┌───────────────────────────────────────┐
+   │                                       │
+   ├───────────────────────────────────────┤
+   │ ┌─────────────────┐   ┌─────────────┐ │
+   │ │ x1              │   │             │ │
+   │ ├─────────────────┤ ⇒ ├─────────────┤ │
+   │ │ likes(john, x1) │   │ teacher(x1) │ │
+   │ └─────────────────┘   └─────────────┘ │
+   └───────────────────────────────────────┘
+stored the best reading as π2
+\end{repl}
+\emph{Every student reads a book} has the two scopes as its two best readings, and the model separates them as planned:
+\begin{repl}
+drterm> :parse every student reads a book
+the 2 best readings (29 items):
+1. 5.5  = true
+   ┌─────────────────────────────────────┐
+   │                                     │
+   ├─────────────────────────────────────┤
+   │ ┌─────────────┐   ┌───────────────┐ │
+   │ │ x1          │   │ x2            │ │
+   │ ├─────────────┤ ⇒ ├───────────────┤ │
+   │ │ student(x1) │   │ book(x2)      │ │
+   │ └─────────────┘   │ reads(x1, x2) │ │
+   │                   └───────────────┘ │
+   └─────────────────────────────────────┘
+2. 4  = false
+   ┌─────────────────────────────────────┐
+   │ x1                                  │
+   ├─────────────────────────────────────┤
+   │ book(x1)                            │
+   │ ┌─────────────┐   ┌───────────────┐ │
+   │ │ x2          │   │               │ │
+   │ ├─────────────┤ ⇒ ├───────────────┤ │
+   │ │ student(x2) │   │ reads(x2, x1) │ │
+   │ └─────────────┘   └───────────────┘ │
+   └─────────────────────────────────────┘
+stored the best reading as π3
+\end{repl}
+To imitate a language with case, we write the case on the determiners, as a feature between brackets. The hypotheses of a determiner inherit its features, so the verb sees
+the case of its arguments. In the next sentence the object comes first: case identifies it, and the scope preference, which
+still follows the order, now gives it wide scope:
+\begin{repl}
+drterm> :parse a[case=acc] book every[case=nom] student reads
+the 2 best readings (29 items):
+1. 12  = false
+   ┌─────────────────────────────────────┐
+   │ x1                                  │
+   ├─────────────────────────────────────┤
+   │ book(x1)                            │
+   │ ┌─────────────┐   ┌───────────────┐ │
+   │ │ x2          │   │               │ │
+   │ ├─────────────┤ ⇒ ├───────────────┤ │
+   │ │ student(x2) │   │ reads(x2, x1) │ │
+   │ └─────────────┘   └───────────────┘ │
+   └─────────────────────────────────────┘
+2. 10  = true
+   ┌─────────────────────────────────────┐
+   │                                     │
+   ├─────────────────────────────────────┤
+   │ ┌─────────────┐   ┌───────────────┐ │
+   │ │ x1          │   │ x2            │ │
+   │ ├─────────────┤ ⇒ ├───────────────┤ │
+   │ │ student(x1) │   │ book(x2)      │ │
+   │ └─────────────┘   │ reads(x1, x2) │ │
+   │                   └───────────────┘ │
+   └─────────────────────────────────────┘
+stored the best reading as π4
+\end{repl}
+
+\begin{tryit}
+\begin{itemize}
+  \item Change the model so that both readings of \emph{every student reads a book} are true. Can the second one be true and the
+    first one false?
+  \item With \code{:next}, or all at once with \code{:set k 32}, find the readings of this sentence that differ from the best one by exactly one
+    exchange: subject and object, restrictor and scope, scope of the two
+    determiners.
+  \item Write the model and the entry of a ditransitive verb, for \emph{John gives Mary a book}. Which
+    rules does it need?
+  \item Is \emph{no student reads a book} ambiguous for you? Which weight would encode your judgement?
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet[chap.~7]{heim98} compares the solutions for quantified objects: a richer type, or a movement.
+  \item \citet{szabolcsi10} is a survey of quantification and scope, with data from many languages.
+  \item \citet{futrell15} show in 37 languages that connected words tend to be close.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 3: modifiers of nouns}
+\label{sec:ex3}
+% session: ex3
+
+\goal{\emph{A lazy student sleeps}, \emph{John is lazy}, \emph{every lazy student in
+Paris sleeps}, \emph{Sue likes a fake red book}.}
+
+\subsection{The linguistics}
+
+\paragraph{Modifiers.} In \emph{a lazy student in Paris}, neither \emph{lazy} nor \emph{in Paris} is needed to have a noun phrase, and there could be more of
+them. They are \emph{modifiers}. An argument fills a slot of a function. A modifier does the converse: it takes a property and returns
+a property of the same type, so the result can be modified again.
+
+\paragraph{Intersective modifiers.} A lazy student is a student, and is lazy. The students in Paris are the students \emph{and} the things in Paris. In both cases, the modifier has a
+property of its own, $M$, and adds it to the property $P$ of the noun. We write this operation once and for all:
+\[
+  \cst{mod}=\lambda M.\lambda P.\lambda x.\,P\,x\oplus M\,x
+\]
+The adjective and the prepositional phrase only differ in $M$. The preposition builds it from the place, $z$:
+\begin{align*}
+  \sem{\text{lazy}} &= \cst{mod}\,(\lambda x.\,\drs{~}{\cst{lazy}(x)})\\
+  \sem{\text{in}} &= \lambda z.\,\cst{mod}\,(\lambda x.\,\drs{~}{\cst{in}(x,z)})
+\end{align*}
+Most adjectives and prepositional phrases are of this kind. The order of two intersective modifiers does not matter, because the union of boxes gives the same result.
+
+\paragraph{Predicates.} In \emph{John is lazy} and \emph{John is in Paris}, there is no noun to modify, and we need $M$ alone. An
+intersective modifier thus has two uses: \emph{predicative}, with the meaning $M$, and \emph{attributive}, with the meaning $\cst{mod}\,M$. The copula \emph{is} adds
+nothing. This gives a test for intersective adjectives: \emph{John is a lazy student} says the same as \emph{John is a student and John is lazy}.
+
+\paragraph{Other adjectives.} A fake book is not a book, and a former student is not a student. These adjectives do not add a property
+to that of the noun. We write \emph{fake} as a negation of the noun, together with a property:
+\[
+  \sem{\text{fake}} = \lambda P.\lambda x.\,\drs{~}{\neg(P\,x)}\oplus\drs{~}{\cst{fake}(x)}
+\]
+Now the order matters: \emph{a fake red book} is not a red book, and \emph{a red fake book} is red. Between the two kinds are the
+\emph{subsective} adjectives. A skilful surgeon is a surgeon, but may be a poor pianist: \emph{skilful} depends on the noun.
+
+\paragraph{Attachment.} The property $P$ can also be a verb phrase, since it has the same type as a noun. In \emph{John
+reads a book in Paris}, either the book is in Paris, or John is. This is the classical ambiguity of prepositional phrases. We do not have to describe it, because it follows from the types.
+
+\subsection{The model}
+
+We add properties for the adjectives, cities, and a relation between things and places. John is the lazy student, and he is in Paris. The object \code{dummy} looks like
+a book, but it is not one, and it is not red. In exercise~2, Sue liked John; here she also likes the dummy:
+\begin{grammar}
+define lazy = {"john"};
+define red = {"waverley"};
+define fake = {"dummy"};
+define city = {"paris", "london"};
+define in = {("john", "paris"), ("sue", "london"), ("waverley", "paris")};
+define likes = {("john", "mary"), ("sue", "john"), ("sue", "dummy"), ("mary", "waverley")};
+\end{grammar}
+
+\subsection{The lexicon}
+
+\paragraph{The operation.} We define the operation once, with \code{define}. The model uses the same statement for its relations, but \code{mod} is a function. It is replaced by its definition in the entries that follow, so it does not appear in the boxes:
+\begin{grammar}
+define mod = (lambda (M P x) merge (P x) (M x));
+\end{grammar}
+
+\paragraph{Attributive uses.} With \code{mod}, an entry only has to give the property $M$. The feature \code{mod=yes} is for the scoring rules.
+\begin{grammar}
+entry lazy[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (lazy x));
+entry red[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (red x));
+entry in[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (in x z)));
+\end{grammar}
+\emph{Fake} has the type of the other adjectives, but it does not use \code{mod}:
+\begin{grammar}
+entry fake[pos=A, mod=yes] : (e -> d) -> e -> d =
+    (lambda (P x) merge (neg (P x)) (cond (fake x)));
+\end{grammar}
+
+\paragraph{Predicative uses.} The second entry of each word is $M$ itself. The parser chooses between the two entries by their types. There is no such entry for \emph{fake}:
+\begin{grammar}
+entry lazy[pos=A, use=pred] : e -> d = (lambda (x) cond (lazy x));
+entry in[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (in x z));
+entry is[pos=COP] : (e -> d) -> e -> d = (lambda (P x) P x);
+\end{grammar}
+
+\subsection{Parsing and scoring}
+
+\paragraph{Adjectives.} An adjective takes in its slot~0 what follows it, which is another adjective or the noun. The determiner takes the first adjective:
+\begin{grammar}
+rule [pos=A] -0-> [pos=A] {dir=right, dist=1} = 4;
+rule [pos=A] -0-> [pos=N] {dir=right} = 3;
+rule [pos=DET] -0-> [pos=A] {dir=right, dist=1} = 4;
+\end{grammar}
+
+\paragraph{Prepositions.} The place is on the right of the preposition, and what it modifies on its left:
+\begin{grammar}
+rule [pos=P] -0-> [] {dir=right} = 2;
+rule [pos=P] -1-> [] {dir=left} = 4;
+\end{grammar}
+
+\paragraph{What is modified.} The argument of a modifier is a function, so the modifier introduces a hypothesis, which fills the slot of the word that it modifies. One
+rule is enough for all the modifiers of nouns, thanks to \code{mod=yes}. The second rule is for a noun that already has an adjective, as in \emph{lazy student in Paris}:
+\begin{grammar}
+rule [pos=N] -0-> [kind=hyp, mod=yes] = 3;
+rule [pos=A] -1-> [kind=hyp, mod=yes] {dir=right} = 5;
+\end{grammar}
+When a preposition modifies a verb, the verb takes the hypothesis. The feature \code{binder} is the word that introduces it. We also say that a verb is not a good restrictor:
+\begin{grammar}
+rule [pos=V] -0-> [kind=hyp, binder=in, bslot=1] {dir=right} = 4;
+rule [pos=DET] -0-> [pos=V] = -3;
+\end{grammar}
+
+\paragraph{The copula.} Its subject is on the left and its predicate on the right. A predicate gives its slot to the copula, and it is not a restrictor either:
+\begin{grammar}
+rule [pos=COP] -0-> [] {dir=right} = 2;
+rule [pos=COP] -1-> [] {dir=left} = 2;
+rule [use=pred] -0-> [kind=hyp, binder=is] = 3;
+rule [pos=DET] -0-> [use=pred] = -3;
+rule [pos=DET] -0-> [pos=COP] = -3;
+\end{grammar}
+
+\paragraph{Results: the two uses.} The attributive adjective adds a line to the box of the noun phrase, and the predicate is the whole box:
+\begin{repl}
+drterm> :parse a lazy student sleeps
+the best reading (18 items):
+1. 10  = true
+   ┌─────────────┐
+   │ x1          │
+   ├─────────────┤
+   │ student(x1) │
+   │ lazy(x1)    │
+   │ sleeps(x1)  │
+   └─────────────┘
+stored the best reading as π1
+drterm> :parse john is lazy
+the best reading (8 items):
+1. 5.5  = true
+   ┌────────────┐
+   │            │
+   ├────────────┤
+   │ lazy(john) │
+   └────────────┘
+stored the best reading as π2
+drterm> :parse john is in paris
+the best reading (12 items):
+1. 8  = true
+   ┌─────────────────┐
+   │                 │
+   ├─────────────────┤
+   │ in(john, paris) │
+   └─────────────────┘
+stored the best reading as π3
+\end{repl}
+
+\paragraph{Results: several modifiers.} An adjective and a prepositional phrase add their conditions side by side, on the left of the implication:
+\begin{repl}
+drterm> :parse every lazy student in paris sleeps
+the best reading (38 items):
+1. 10.5  = true
+   ┌────────────────────────────────────┐
+   │                                    │
+   ├────────────────────────────────────┤
+   │ ┌───────────────┐                  │
+   │ │ x1            │   ┌────────────┐ │
+   │ ├───────────────┤   │            │ │
+   │ │ student(x1)   │ ⇒ ├────────────┤ │
+   │ │ lazy(x1)      │   │ sleeps(x1) │ │
+   │ │ in(x1, paris) │   └────────────┘ │
+   │ └───────────────┘                  │
+   └────────────────────────────────────┘
+stored the best reading as π4
+\end{repl}
+With \emph{fake}, the order changes the box. The dummy is not a red book, so the first sentence is true. The second one is false, because the dummy is not red:
+\begin{repl}
+drterm> :parse sue likes a fake red book
+the best reading (35 items):
+1. 16.5  = true
+   ┌────────────────┐
+   │ x1             │
+   ├────────────────┤
+   │   ┌──────────┐ │
+   │   │          │ │
+   │ ¬ ├──────────┤ │
+   │   │ book(x1) │ │
+   │   │ red(x1)  │ │
+   │   └──────────┘ │
+   │ fake(x1)       │
+   │ likes(sue, x1) │
+   └────────────────┘
+stored the best reading as π5
+drterm> :parse sue likes a red fake book
+the best reading (35 items):
+1. 16.5  = false
+   ┌────────────────┐
+   │ x1             │
+   ├────────────────┤
+   │   ┌──────────┐ │
+   │   │          │ │
+   │ ¬ ├──────────┤ │
+   │   │ book(x1) │ │
+   │   └──────────┘ │
+   │ fake(x1)       │
+   │ red(x1)        │
+   │ likes(sue, x1) │
+   └────────────────┘
+stored the best reading as π6
+\end{repl}
+
+\paragraph{Results: attachment.} In \emph{John reads a book in Paris}, the noun and the verb both precede the preposition. The two readings have the same score, and this is right: the sentence is
+ambiguous, and only the meaning of the words or the context can choose:
+\begin{repl}
+drterm> :set k 2
+k = 2
+drterm> :parse john reads a book in paris
+the 2 best readings (42 items):
+1. 8  = true
+   ┌─────────────────┐
+   │ x1              │
+   ├─────────────────┤
+   │ book(x1)        │
+   │ reads(john, x1) │
+   │ in(john, paris) │
+   └─────────────────┘
+2. 8  = true
+   ┌─────────────────┐
+   │ x1              │
+   ├─────────────────┤
+   │ book(x1)        │
+   │ in(x1, paris)   │
+   │ reads(john, x1) │
+   └─────────────────┘
+stored the best reading as π7
+\end{repl}
+A noun phrase inside a prepositional phrase also takes scope. \emph{Every student in a city sleeps} is about the students of all cities, or
+about those of one particular city:
+\begin{repl}
+drterm> :parse every student in a city sleeps
+the 2 best readings (52 items):
+1. 3.5  = true
+   ┌──────────────────────────────────┐
+   │                                  │
+   ├──────────────────────────────────┤
+   │ ┌─────────────┐                  │
+   │ │ x1 x2       │   ┌────────────┐ │
+   │ ├─────────────┤   │            │ │
+   │ │ city(x2)    │ ⇒ ├────────────┤ │
+   │ │ student(x1) │   │ sleeps(x1) │ │
+   │ │ in(x1, x2)  │   └────────────┘ │
+   │ └─────────────┘                  │
+   └──────────────────────────────────┘
+2. 3  = true
+   ┌──────────────────────────────────┐
+   │ x1                               │
+   ├──────────────────────────────────┤
+   │ city(x1)                         │
+   │ ┌─────────────┐   ┌────────────┐ │
+   │ │ x2          │   │            │ │
+   │ ├─────────────┤ ⇒ ├────────────┤ │
+   │ │ student(x2) │   │ sleeps(x2) │ │
+   │ │ in(x2, x1)  │   └────────────┘ │
+   │ └─────────────┘                  │
+   └──────────────────────────────────┘
+stored the best reading as π8
+\end{repl}
+
+\subsection{What this analysis leaves open}
+\label{sec:adverblimit}
+
+One reading of \emph{John reads a book in Paris} says that \emph{John} is in Paris, not that he reads there. This is too simple. If John sleeps in Paris and reads a book in
+London, he is in two places, and our model cannot say which action takes place where. Adverbs have the same problem: with \emph{John sleeps quietly}, we do not want to
+say that John is quiet, but that his sleep is. A modifier of a verb needs something else to modify than the subject. We will keep \code{mod} as it is, and give verbs one more argument, in
+exercise~9.
+
+\begin{tryit}
+\begin{itemize}
+  \item Add \emph{Spanish} and \emph{old}. Is \emph{old} intersective in \emph{an old friend}?
+  \item Parse \emph{every student in Paris is lazy}. Change the model so that it is false.
+  \item Write an entry of \emph{is} for \emph{John is a student}, of type \code{e -> e -> d}. Then compare the boxes of \emph{John is a lazy student} and of
+    \emph{John is a fake student}.
+  \item \emph{Skilful} depends on the noun. Which relation would you put in the model for it, and why is our type not enough to use it?
+  \item Change the model so that the two readings of \emph{John reads a book in Paris} have different truth values.
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet{kamp75} is a classical discussion of what adjectives denote.
+  \item \citet{mcnally16} is a short introduction to modification, of nouns and beyond.
+  \item \citet{morzycki15} is a textbook on the subject, for adjectives and adverbs.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 4: coordination}
+\label{sec:ex4}
+% session: ex4
+
+\goal{\emph{John sleeps and Sue smokes}, \emph{John sleeps and smokes}, \emph{John and Mary sleep}.}
+
+\subsection{The linguistics}
+
+\paragraph{One word, many types.} \emph{And} coordinates sentences, verb phrases, noun phrases and so on. For sentences,
+it is the union of two boxes, $K\oplus L$.
+
+\paragraph{Verb phrases.} \emph{John sleeps and smokes} means
+that John sleeps and that John smokes. The coordination of two properties is the property of having both. In general, two functions are
+coordinated by coordinating their results~\citep{partee83}, and everything reduces to the coordination of sentences:
+\[
+  \sem{\text{and}}_{\mathrm{vp}} = \lambda P.\lambda Q.\lambda x.\,P\,x\oplus Q\,x
+\]
+
+\paragraph{Names.} \emph{John and Mary} works like \emph{every student}: it takes a
+property, and applies it to both:
+\[
+  \sem{\text{and}}_{\mathrm{np}} = \lambda x.\lambda y.\lambda P.\,P\,x\oplus P\,y
+\]
+
+\subsection{The model}
+
+The model of exercise~3 is enough. Note that Sue smokes and John does not.
+
+\subsection{The lexicon}
+
+Our lexicon has no type variables, so \emph{and} has one entry for each kind of coordination. A word
+with several entries is ambiguous: the parser tries them all, and the types usually leave only one possibility. The feature \code{conj} distinguishes them for the
+scoring rules:
+\begin{grammar}
+entry and[pos=C, conj=s] : d -> d -> d = (lambda (K L) merge K L);
+entry and[pos=C, conj=vp] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (P Q x) merge (P x) (Q x));
+entry and[pos=C, conj=np] : e -> e -> (e -> d) -> d =
+    (lambda (x y P) merge (P x) (P y));
+\end{grammar}
+The last entry uses its argument $P$ twice. This is allowed inside
+a word, although the parser uses each \emph{word} exactly once.
+
+\subsection{Parsing and scoring}
+
+The conjuncts are on both sides of the conjunction:
+\begin{grammar}
+rule [pos=C] -0-> [] {dir=left} = 2;
+rule [pos=C] -1-> [] {dir=right} = 2;
+\end{grammar}
+When verb phrases are coordinated, the
+verbs share their subject, not their object. Without the next rule, the best reading of \emph{a teacher likes John and smokes}
+would be that John smokes: \emph{and} would coordinate \emph{smokes} with ``being liked by a teacher'', which is a property too.
+\begin{grammar}
+rule [pos=V] -0-> [kind=hyp, binder=and, conj=vp] = 5;
+\end{grammar}
+
+\paragraph{Results.} The three coordinations give the expected boxes. In the third sentence, the feature \code{lemma} says which entry to use for the inflected form \emph{sleep}:
+\begin{repl}
+drterm> :parse john sleeps and sue smokes
+the best reading (12 items):
+1. 5.5  = true
+   ┌──────────────┐
+   │              │
+   ├──────────────┤
+   │ sleeps(john) │
+   │ smokes(sue)  │
+   └──────────────┘
+stored the best reading as π1
+drterm> :parse john sleeps and smokes
+the best reading (15 items):
+1. 13  = false
+   ┌──────────────┐
+   │              │
+   ├──────────────┤
+   │ sleeps(john) │
+   │ smokes(john) │
+   └──────────────┘
+stored the best reading as π2
+drterm> :parse john and mary sleep[lemma=sleeps]
+the best reading (12 items):
+1. 3  = true
+   ┌──────────────┐
+   │              │
+   ├──────────────┤
+   │ sleeps(john) │
+   │ sleeps(mary) │
+   └──────────────┘
+stored the best reading as π3
+\end{repl}
+The subject of the next sentence is a quantifier, and it is shared by a transitive and an intransitive verb:
+\begin{repl}
+drterm> :parse a teacher likes john and smokes
+the best reading (37 items):
+1. 12.5  = true
+   ┌─────────────────┐
+   │ x1              │
+   ├─────────────────┤
+   │ teacher(x1)     │
+   │ likes(x1, john) │
+   │ smokes(x1)      │
+   └─────────────────┘
+stored the best reading as π4
+\end{repl}
+The noun phrase can contain a modifier of exercise~3:
+\begin{repl}
+drterm> :parse a lazy student sleeps and smokes
+the best reading (38 items):
+1. 21  = false
+   ┌─────────────┐
+   │ x1          │
+   ├─────────────┤
+   │ student(x1) │
+   │ lazy(x1)    │
+   │ sleeps(x1)  │
+   │ smokes(x1)  │
+   └─────────────┘
+stored the best reading as π5
+\end{repl}
+
+\begin{tryit}
+\begin{itemize}
+  \item Parse \emph{Sue likes John and a teacher}. The entry \code{conj=np} expects two entities; why does it work with a
+    quantifier?
+  \item Write the three entries of \emph{or}. With the constants that we have, $K$ or $L$ is the negation of ``not $K$ and not $L$''.
+  \item How would you coordinate two prepositional phrases, as in \emph{John sleeps in Paris and in London}? What is the type of
+    this \emph{and}?
+  \item \emph{John and Mary met} does not mean that John met and Mary met. What is
+    wrong with our entry for \emph{and}? (See Section~\ref{sec:plurals}.)
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet{partee83} is the source of the general rule: coordinate two functions by coordinating their results.
+  \item \citet{zamparelli11} gives an overview of the semantics of coordination.
+  \item \citet{winter01} is a book on coordination, plurals and scope. It also treats \emph{John and Mary} as a group.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 5: pronouns}
+\label{sec:ex5}
+% session: ex5
+
+\goal{\emph{Pedro owns a donkey. It sleeps.} \emph{Every farmer
+owns a donkey and feeds it.}}
+
+\subsection{The linguistics}
+
+\paragraph{Referents that remain.} In \emph{Pedro owns a donkey. It sleeps}, the pronoun is about the donkey of the
+first sentence. A formula such as $\exists x\,(\cst{donkey}(x)\wedge\cst{own}(\cst{pedro},x))$ has the right truth
+conditions, but its quantifier is closed: no later formula can speak about $x$. With boxes, the first sentence introduces a referent, and the second one adds
+conditions about it:
+\begin{align*}
+  &\drs{x}{\cst{donkey}(x)\\\cst{own}(\cst{pedro},x)}\oplus\drs{y}{y=x\\\cst{sleep}(y)}\\
+  &\quad=\drs{x\,y}{\cst{donkey}(x)\\\cst{own}(\cst{pedro},x)\\y=x\\\cst{sleep}(y)}
+\end{align*}
+
+\paragraph{Pronouns presuppose their referent.} A pronoun picks up a
+referent that is already there. We analyse it as a \emph{presupposition}~\citep{vandersandt92}: \emph{it
+sleeps} asserts that $y$ sleeps, and presupposes that $y$ is some known referent, its \emph{antecedent}. The grammar does not guess the antecedent, which depends on gender, on salience, on what is
+plausible. It is given with the sentence, by hand or by a coreference resolver.
+
+\paragraph{Accessibility.} Not every noun phrase can be an antecedent. After \emph{every farmer owns a donkey}, one cannot continue with
+\emph{it sleeps}: there is no particular donkey to talk about. The box tells why:
+\[
+  \drs{~}{\drs{x}{\cst{farmer}(x)}\Rightarrow\drs{y}{\cst{donkey}(y)\\\cst{own}(x,y)}}
+\]
+The donkey is declared inside the implication, and what is inside is not accessible from outside. The same holds
+of negation: \emph{no farmer owns a donkey. \#It sleeps}. But a pronoun that is itself inside the implication sees the donkey, as in \emph{every farmer owns a
+donkey and feeds it}. More precisely, a pronoun can access the box where it is, the boxes that contain it, and, from the right-hand side of an implication, its left-hand side.
+
+\subsection{The model}
+
+We add Pedro, who is the only farmer, and his donkey Chiquita. Chiquita sleeps like the others, so the definition of \code{sleeps} is replaced:
+\begin{grammar}
+define farmer = {"pedro"};
+define donkey = {"chiquita"};
+define owns = {("pedro", "chiquita")};
+define feeds = {("pedro", "chiquita")};
+define sleeps = {"john", "mary", "sue", "chiquita"};
+\end{grammar}
+
+\subsection{The lexicon}
+
+The new nouns and verbs are like the previous ones. For the pronoun we need one more constant, \code{pre}, which separates what is
+presupposed from the rest of the sentence:
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  term & meaning & box\\
+  \midrule
+  \code{pre (lambda (x)} $K$\code{) (lambda (x)} $K'$\code{)} & a presupposition & $K'$, presupposing $\drs{x}{~}\oplus K$\\
+  \bottomrule
+\end{tabular}
+\end{center}
+A pronoun is a noun phrase, like \emph{every student}: it takes the rest of the sentence, $Q$, as its argument. It presupposes a referent $x$ that
+is equal to its antecedent, written \code{coref} in the entry. The feature \code{accom=no} says that
+it cannot do without an antecedent. \emph{He}, \emph{she} and \emph{him} have the same entry:
+\begin{grammar}
+entry it[pos=PRO, accom=no] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+\end{grammar}
+
+\subsection{Parsing and scoring}
+
+There is no new rule. The rules of exercise 2 speak about the subject and the object of a verb, and a pronoun is one or the other.
+
+\paragraph{Discourse units.} The parser works on one sentence at a time. The best reading of each sentence is stored as a \emph{discourse unit}, $\pi_1$,
+$\pi_2$, and so on. The first sentence is an ordinary one:
+\begin{repl}
+drterm> :parse pedro owns a donkey
+the best reading (16 items):
+1. 4.5  = true
+   ┌─────────────────┐
+   │ x1              │
+   ├─────────────────┤
+   │ donkey(x1)      │
+   │ owns(pedro, x1) │
+   └─────────────────┘
+stored the best reading as π1
+\end{repl}
+
+\paragraph{Giving the antecedent.} The antecedent is a feature of the pronoun, \code{coref=UNIT.WORD}. In $\pi_1$, the donkey is
+word~4. Without this feature, the pronoun is refused. With it, we obtain an \emph{open} box: \code{?p1} stands for the antecedent, which is in another unit, and the
+sentence has no truth value on its own:
+\begin{repl}
+drterm> :parse it sleeps
+1:it has no antecedent: write it[coref=UNIT.NODE] or it[coref=.NODE]
+drterm> :parse it[coref=1.4] sleeps
+the best reading (5 items):
+1. 1  (open: ?p1 → π1.4)
+   ┌────────────┐
+   │ x1         │
+   ├────────────┤
+   │ x1 = ?p1   │
+   │ sleeps(x1) │
+   └────────────┘
+stored the best reading as π2
+\end{repl}
+
+\paragraph{Merging units.} The command \code{:merge} makes the union of two units, and replaces \code{?p1} by the referent of the donkey. The result is a closed box, with a truth value:
+\begin{repl}
+drterm> :merge (pi1, pi2)
+π3  π1 ⊕ π2  = true
+   ┌─────────────────┐
+   │ x1 x2           │
+   ├─────────────────┤
+   │ donkey(x1)      │
+   │ owns(pedro, x1) │
+   │ x2 = x1         │
+   │ sleeps(x2)      │
+   └─────────────────┘
+\end{repl}
+
+\paragraph{An inaccessible antecedent.} With \emph{every farmer owns a donkey}, the same operations fail. We did not write any rule for this: it
+follows from the boxes, as explained above. The message quotes the implication on one line, with a bar between referents and conditions.
+\begin{repl}
+drterm> :parse every farmer owns a donkey
+the best reading (28 items):
+1. 5.5  = true
+   ┌───────────────────────────────────┐
+   │                                   │
+   ├───────────────────────────────────┤
+   │ ┌────────────┐   ┌──────────────┐ │
+   │ │ x1         │   │ x2           │ │
+   │ ├────────────┤ ⇒ ├──────────────┤ │
+   │ │ farmer(x1) │   │ donkey(x2)   │ │
+   │ └────────────┘   │ owns(x1, x2) │ │
+   │                  └──────────────┘ │
+   └───────────────────────────────────┘
+stored the best reading as π4
+drterm> :parse it[coref=4.5] sleeps
+the best reading (5 items):
+1. 1  (open: ?p2 → π4.5)
+   ┌────────────┐
+   │ x1         │
+   ├────────────┤
+   │ x1 = ?p2   │
+   │ sleeps(x1) │
+   └────────────┘
+stored the best reading as π5
+drterm> :merge (pi4, pi5)
+cannot merge: ?p2 := x2 is not possible: x2 is not accessible, it is declared in the consequent of the implication [x1 | farmer(x1)] ⇒ [x2 | donkey(x2), owns(x1, x2)]
+\end{repl}
+
+\paragraph{An antecedent in the same sentence.} It is written \code{coref=.WORD}, and the pronoun is resolved immediately. The equation \code{x3 = x2} is placed in the box that declares the antecedent, and
+the pronoun stands for a different donkey for each farmer. In general, a presupposed box \emph{lands} in the outermost box from which everything it refers to
+is accessible (Section~\ref{T:sec:discourse} of the technical document). This rule will be useful for definites:
+\begin{repl}
+drterm> :parse every farmer owns a donkey and feeds it[coref=.5]
+the best reading (78 items):
+1. 14  = true
+   ┌────────────────────────────────────┐
+   │                                    │
+   ├────────────────────────────────────┤
+   │                  ┌───────────────┐ │
+   │ ┌────────────┐   │ x2 x3         │ │
+   │ │ x1         │   ├───────────────┤ │
+   │ ├────────────┤ ⇒ │ donkey(x2)    │ │
+   │ │ farmer(x1) │   │ owns(x1, x2)  │ │
+   │ └────────────┘   │ x3 = x2       │ │
+   │                  │ feeds(x1, x3) │ │
+   │                  └───────────────┘ │
+   └────────────────────────────────────┘
+stored the best reading as π6
+\end{repl}
+
+\paragraph{Telling a text.} The command \code{:tell} parses a sentence and merges it at once with what was told before, the \emph{context}. If several readings compete,
+it uses the model: among the five best, it takes the first one that is true in the context.
+\begin{repl}
+drterm> :units clear
+units and context cleared (numbering restarts at π1)
+drterm> :tell pedro owns a donkey
+stored as π1
+πctx  context: 1 sentence  = true
+   ┌─────────────────┐
+   │ x1              │
+   ├─────────────────┤
+   │ donkey(x1)      │
+   │ owns(pedro, x1) │
+   └─────────────────┘
+drterm> :tell it[coref=1.4] sleeps
+stored as π2
+πctx  context: 2 sentences  = true
+   ┌─────────────────┐
+   │ x1 x2           │
+   ├─────────────────┤
+   │ donkey(x1)      │
+   │ owns(pedro, x1) │
+   │ x2 = x1         │
+   │ sleeps(x2)      │
+   └─────────────────┘
+\end{repl}
+
+\begin{tryit}
+\begin{itemize}
+  \item Tell a story of four sentences with \code{:tell}. Change the model so that it is true.
+  \item Parse \emph{every farmer owns a donkey and it sleeps}, with the donkey as antecedent. There is a reading. Look at
+    its arcs with \code{:set arcs on}: what does \emph{and} coordinate? Write a rule that gives a low score to
+    \code{conj=s} as the restrictor of a determiner, and look at the next readings.
+  \item Our entries for \emph{he}, \emph{she} and \emph{it} are the same. Where
+    would you put gender: in the presupposed box, or in the choice of the antecedent?
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet{kamp81} is the paper that introduced DRT, to explain pronouns such as those of this exercise.
+  \item \Citet{vandersandt92} proposes that presuppositions are resolved like pronouns, the idea behind \code{pre}.
+  \item \citet{sepdyn} present the other dynamic theories of meaning, free online.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 6: definites and proper names}
+\label{sec:ex6}
+% session: ex6
+
+\goal{\emph{Pedro owns a donkey. The donkey sleeps.} \emph{No
+student likes the teacher.}}
+
+\subsection{The linguistics}
+
+\paragraph{What does \emph{the} mean?} There are three classical answers.
+\begin{itemize}
+  \item \emph{A term.} For Frege, \emph{the teacher} refers to
+    the unique teacher. If there is no teacher, or if
+    there are several, the expression has no referent and the sentence is neither true nor false: uniqueness is a presupposition.
+  \item \emph{A quantifier.} For \citet{russell05}, \emph{the teacher smokes} says that there is one teacher, that there is
+    only one, and that they smoke. Uniqueness is part of the assertion, and the sentence is false when it fails:
+    \[
+      \drs{x}{\cst{teacher}(x)\\\drs{y}{\cst{teacher}(y)}\Rightarrow\drs{~}{y=x}\\\cst{smoke}(x)}
+    \]
+  \item \emph{An anaphor.} For \citet{heim82} and Kamp, what matters is not uniqueness but familiarity: \emph{a} introduces a new
+    referent, and \emph{the} takes up a known one. In \emph{Pedro owns a donkey. The donkey
+    sleeps}, the definite works like \emph{it}, whatever the number of donkeys in the world.
+\end{itemize}
+The first two answers have nothing to say about the link between the two donkeys. We adopt the third one, in the version of
+\citet{vandersandt92} and \citet{geurts99}, also used by
+Boxer~\citep{bos03,bos08}: a definite is \emph{a pronoun with a
+description}. It presupposes a referent that is equal to its antecedent and that is a donkey.
+
+\paragraph{Accommodation.} \emph{No student likes the teacher} is fine even if no teacher was mentioned. The hearer
+\emph{accommodates}: they add a teacher to the context, as if it had been there. Pronouns cannot do this, because their description is too poor.
+The teacher is added to the main box, outside the negation:
+\[
+  \drs{x}{\cst{teacher}(x)\\\neg\drs{y}{\cst{student}(y)\\\cst{like}(y,x)}}
+\]
+The sentence presupposes that there is a teacher, and does not deny it. Presuppositions \emph{project} out of negations and conditionals. With an indefinite, \emph{no student likes a
+teacher}, the teacher stays under the negation.
+
+\paragraph{Names are definites.} A name presupposes someone called this
+way~\citep{geurts97}: it is a definite whose description is ``is John''. It can be accommodated, and as its description does not depend on anything else, it always lands in the
+main box. A name is therefore accessible from everywhere. In the previous exercises, names had the type \code{e}, which was simpler and
+hid this parallel.
+
+\subsection{The model}
+
+The model of exercise 5 is enough. Note that it has one teacher, Sue, one donkey, and two
+students, John and Mary: \emph{the student} does not describe a unique person.
+
+\subsection{The lexicon}
+
+We take the entry of \emph{it} and add the noun, $P$, to what is presupposed. Compared with \emph{a}, the type is the same, and so are the pieces: the indefinite asserts its description with \code{new},
+and the definite presupposes it with \code{pre}. There is no \code{accom=no}, since a definite can be accommodated:
+\begin{grammar}
+entry the[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) merge (cond (x == coref)) (P x)) Q);
+\end{grammar}
+The entries of names are replaced. The noun is now the condition that $x$ is John:
+\begin{grammar}
+entry john[pos=PN] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "john"))) Q);
+\end{grammar}
+
+\subsection{Parsing and scoring}
+
+There is no new rule: \emph{the} is a determiner, and the rules about \code{pos=DET} apply to it. The price of the new entries is
+elsewhere. A name is now a quantifier for the parser, and a sentence with names has more derivations to sort out.
+
+\paragraph{With an antecedent.} The antecedent is written on the determiner, which introduces the referent. The merge links
+the two donkeys. Pedro is now a referent, with an equation:
+\begin{repl}
+drterm> :parse pedro owns a donkey
+the best reading (19 items):
+1. 3.5  = true
+   ┌──────────────┐
+   │ x1 x2        │
+   ├──────────────┤
+   │ x1 = pedro   │
+   │ donkey(x2)   │
+   │ owns(x1, x2) │
+   └──────────────┘
+stored the best reading as π1
+drterm> :parse the[coref=1.4] donkey sleeps
+the best reading (11 items):
+1. 2  (open: ?p1 → π1.4)
+   ┌────────────┐
+   │ x1         │
+   ├────────────┤
+   │ x1 = ?p1   │
+   │ donkey(x1) │
+   │ sleeps(x1) │
+   └────────────┘
+stored the best reading as π2
+drterm> :merge (pi1, pi2)
+π3  π1 ⊕ π2  = true
+   ┌──────────────┐
+   │ x1 x2 x3     │
+   ├──────────────┤
+   │ x1 = pedro   │
+   │ donkey(x2)   │
+   │ owns(x1, x2) │
+   │ x3 = x2      │
+   │ donkey(x3)   │
+   │ sleeps(x3)   │
+   └──────────────┘
+\end{repl}
+
+\paragraph{Without antecedent.} The equation with \code{coref} is dropped, and the definite is accommodated in the main
+box. The second sentence shows the difference with an indefinite. The parser does compute readings in which \emph{the teacher} is inside or outside the scope of \emph{no}, but
+they have the same box:
+\begin{repl}
+drterm> :parse no student likes the teacher
+the best reading (28 items):
+1. 5.5  = true
+   ┌─────────────────────┐
+   │ x1                  │
+   ├─────────────────────┤
+   │ teacher(x1)         │
+   │   ┌───────────────┐ │
+   │   │ x2            │ │
+   │ ¬ ├───────────────┤ │
+   │   │ student(x2)   │ │
+   │   │ likes(x2, x1) │ │
+   │   └───────────────┘ │
+   └─────────────────────┘
+stored the best reading as π4
+drterm> :parse no student likes a teacher
+the best reading (28 items):
+1. 5.5  = true
+   ┌─────────────────────┐
+   │                     │
+   ├─────────────────────┤
+   │   ┌───────────────┐ │
+   │   │ x1 x2         │ │
+   │   ├───────────────┤ │
+   │ ¬ │ student(x1)   │ │
+   │   │ teacher(x2)   │ │
+   │   │ likes(x1, x2) │ │
+   │   └───────────────┘ │
+   └─────────────────────┘
+stored the best reading as π5
+\end{repl}
+
+\paragraph{When the description adds something.} A definite can also bring new information about a known
+referent, for example that John, who was just mentioned, is a student. This information does not stay under the negation. If it did, the text would be true
+as soon as John is not a student, which is not what it says:
+\begin{repl}
+drterm> :parse john sleeps
+the best reading (5 items):
+1. 1  = true
+   ┌────────────┐
+   │ x1         │
+   ├────────────┤
+   │ x1 = john  │
+   │ sleeps(x1) │
+   └────────────┘
+stored the best reading as π6
+drterm> :parse no teacher likes the[coref=6.1] student
+the best reading (28 items):
+1. 5.5  (open: ?p2 → π6.1)
+   ┌─────────────────────┐
+   │ x1                  │
+   ├─────────────────────┤
+   │ x1 = ?p2            │
+   │ student(x1)         │
+   │   ┌───────────────┐ │
+   │   │ x2            │ │
+   │ ¬ ├───────────────┤ │
+   │   │ teacher(x2)   │ │
+   │   │ likes(x2, x1) │ │
+   │   └───────────────┘ │
+   └─────────────────────┘
+stored the best reading as π7
+drterm> :merge (pi6, pi7)
+π8  π6 ⊕ π7  = false
+   ┌─────────────────────┐
+   │ x1 x2               │
+   ├─────────────────────┤
+   │ x1 = john           │
+   │ sleeps(x1)          │
+   │ x2 = x1             │
+   │ student(x2)         │
+   │   ┌───────────────┐ │
+   │   │ x3            │ │
+   │ ¬ ├───────────────┤ │
+   │   │ teacher(x3)   │ │
+   │   │ likes(x3, x2) │ │
+   │   └───────────────┘ │
+   └─────────────────────┘
+\end{repl}
+
+\paragraph{Uniqueness.} Our entry does not require it. \emph{The student smokes} is true in the model because one of the two students smokes, where Russell's
+analysis would make it false:
+\begin{repl}
+drterm> :parse the student smokes
+the best reading (11 items):
+1. 2  = true
+   ┌─────────────┐
+   │ x1          │
+   ├─────────────┤
+   │ student(x1) │
+   │ smokes(x1)  │
+   └─────────────┘
+stored the best reading as π9
+\end{repl}
+
+\subsection{What this analysis leaves open}
+
+\begin{itemize}
+  \item \emph{Uniqueness} could be added to the box when the definite is accommodated; a definite with an antecedent does not need it.
+  \item \emph{Presupposition failure} is not distinguished from falsity, once the presupposition is in the
+    box.
+  \item \emph{Local accommodation.} \emph{The king of France does not sleep, there is no king of France} is not a
+    contradiction. There, the presupposition has to stay under the negation, which our landing rule never does.
+  \item \emph{Homonyms.} With the condition \code{x == "john"}, all the Johns are the same person. A condition
+    \emph{named John} would leave the choice to \code{coref}.
+\end{itemize}
+
+\begin{tryit}
+\begin{itemize}
+  \item Parse \emph{every farmer feeds the donkey}. Where does the donkey land? Compare
+    with \emph{every farmer feeds a donkey}.
+  \item Write Russell's entry under another name, for example \emph{thee}. The uniqueness condition is
+    \code{imp P (lambda (y) cond (y == x))}. Compare the truth values
+    of \emph{thee student smokes} and \emph{the student smokes}.
+  \item In \emph{the farmer owns a donkey and the donkey sleeps}, link the second definite
+    to \emph{a donkey}. What happens if you do not?
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet{sepdesc} surveys the debate on descriptions since Frege and Russell, free online.
+  \item \citet{heim82} is the reference for the familiarity theory of definites.
+  \item \citet{seppre} introduce presupposition, projection and accommodation, free online.
+  \item \citet{geurts97} defends the view that names are descriptions of the form ``named John''.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 7: demonstratives and possessives}
+\label{sec:ex7}
+% session: ex7
+
+\goal{\emph{Pedro owns a donkey. This donkey sleeps.} \emph{Every farmer
+feeds his donkey.}}
+
+\subsection{The linguistics}
+
+\paragraph{Demonstratives.} \emph{This donkey} has the description of
+\emph{the donkey}. The difference is that it must find its referent, in the text or in the
+situation: one cannot say \emph{this donkey} to someone who neither sees a
+donkey nor has heard of one. In our terms, a demonstrative cannot be accommodated. (We only treat the demonstratives that refer to the text. Pointing at a donkey would need the
+situation to be a unit like the others.)
+
+\paragraph{Possessives.} \emph{His donkey} means \emph{the donkey that he
+has}. It contains two referring expressions: a pronoun, the possessor $z$, and a definite, $x$, whose description
+mentions the possessor. The possessor needs an antecedent, and the donkey is accommodated. The relation between the two is not always ownership: \emph{his book} may be the book that he wrote or reads, and
+with nouns like \emph{sister} the relation comes from the noun. We simplify, and take \emph{owns}.
+
+\paragraph{Landing in the middle.} In \emph{every farmer feeds his donkey}, there is one
+donkey for each farmer. The description of the donkey depends on the farmer, so the donkey cannot be added to the main box, where the farmer
+does not exist. The landing rule places it as high as possible, that is, in the box of the farmer:
+\[
+  \drs{~}{\drs{x\,z\,y}{\cst{farmer}(x)\\z=x\\\cst{donkey}(y)\\\cst{own}(z,y)}\Rightarrow\drs{~}{\cst{feed}(x,y)}}
+\]
+The sentence then means \emph{every farmer who
+owns a donkey feeds it}: farmers without donkeys do not matter. This is called \emph{intermediate accommodation}, and it is
+a debated prediction, since some speakers understand that every farmer has a donkey.
+
+\subsection{The model}
+
+The model of exercise 5 has all we need: Pedro owns and feeds Chiquita.
+
+\subsection{The lexicon}
+
+The entry of \emph{this} is that of \emph{the}, with the feature \code{accom=no} of the pronouns:
+\begin{grammar}
+entry this[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) merge (cond (x == coref)) (P x)) Q);
+\end{grammar}
+For \emph{his}, we put the entry of the pronoun, with the variable $z$, inside that of the definite, with the variable $x$. The feature \code{coref} is about the
+possessor:
+\begin{grammar}
+entry his[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) pre (lambda (z) cond (z == coref))
+                                      (lambda (z) merge (P x) (cond (owns z x)))) Q);
+\end{grammar}
+We now have all our referring expressions. Once the noun is given, they have the same type, \code{(e -> d) -> d}, and they are resolved by the same rule. They only differ in their description and in what they
+do without antecedent:
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  expression & what it presupposes & without \code{coref}\\
+  \midrule
+  \emph{it} & $\drs{x}{x={?p}}$ & refused\\
+  \emph{the donkey} & $\drs{x}{x={?p}\\\cst{donkey}(x)}$ & accommodated\\
+  \emph{Pedro} & $\drs{x}{x={?p}\\x=\cst{pedro}}$ & accommodated\\
+  \emph{this donkey} & $\drs{x}{x={?p}\\\cst{donkey}(x)}$ & refused\\
+  \emph{his donkey} & $\drs{z}{z={?p}}$, then $\drs{x}{\cst{donkey}(x)\\\cst{own}(z,x)}$ & refused\\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Parsing and scoring}
+
+There is no new rule: the new words are determiners.
+
+\paragraph{Demonstratives.} Without antecedent, \emph{this donkey} is refused, unlike \emph{the donkey}. With an antecedent, the two work in the same way:
+\begin{repl}
+drterm> :parse pedro owns a donkey
+the best reading (19 items):
+1. 3.5  = true
+   ┌──────────────┐
+   │ x1 x2        │
+   ├──────────────┤
+   │ x1 = pedro   │
+   │ donkey(x2)   │
+   │ owns(x1, x2) │
+   └──────────────┘
+stored the best reading as π1
+drterm> :parse this donkey sleeps
+1:this has no antecedent: write this[coref=UNIT.NODE] or this[coref=.NODE]
+drterm> :parse this[coref=1.4] donkey sleeps
+the best reading (11 items):
+1. 2  (open: ?p1 → π1.4)
+   ┌────────────┐
+   │ x1         │
+   ├────────────┤
+   │ x1 = ?p1   │
+   │ donkey(x1) │
+   │ sleeps(x1) │
+   └────────────┘
+stored the best reading as π2
+drterm> :merge (pi1, pi2)
+π3  π1 ⊕ π2  = true
+   ┌──────────────┐
+   │ x1 x2 x3     │
+   ├──────────────┤
+   │ x1 = pedro   │
+   │ donkey(x2)   │
+   │ owns(x1, x2) │
+   │ x3 = x2      │
+   │ donkey(x3)   │
+   │ sleeps(x3)   │
+   └──────────────┘
+\end{repl}
+
+\paragraph{Possessives.} The antecedent of the possessor is Pedro, word 1 of $\pi_1$. The donkey has no antecedent, and is accommodated as a new referent:
+\begin{repl}
+drterm> :parse his[coref=1.1] donkey sleeps
+the best reading (11 items):
+1. 2  (open: ?p2 → π1.1)
+   ┌──────────────┐
+   │ x1 x2        │
+   ├──────────────┤
+   │ x1 = ?p2     │
+   │ donkey(x2)   │
+   │ owns(x1, x2) │
+   │ sleeps(x2)   │
+   └──────────────┘
+stored the best reading as π4
+drterm> :merge (pi1, pi4)
+π5  π1 ⊕ π4  = true
+   ┌──────────────┐
+   │ x1 x2 x3 x4  │
+   ├──────────────┤
+   │ x1 = pedro   │
+   │ donkey(x2)   │
+   │ owns(x1, x2) │
+   │ x3 = x1      │
+   │ donkey(x4)   │
+   │ owns(x3, x4) │
+   │ sleeps(x4)   │
+   └──────────────┘
+\end{repl}
+
+\paragraph{Intermediate accommodation.} The possessor is now in the same sentence. The donkey lands on the left of the implication, with the
+farmer:
+\begin{repl}
+drterm> :parse every farmer feeds his[coref=.1] donkey
+the best reading (28 items):
+1. 5.5  = true
+   ┌──────────────────────────────────────┐
+   │                                      │
+   ├──────────────────────────────────────┤
+   │ ┌──────────────┐                     │
+   │ │ x1 x2 x3     │   ┌───────────────┐ │
+   │ ├──────────────┤   │               │ │
+   │ │ farmer(x1)   │ ⇒ ├───────────────┤ │
+   │ │ x2 = x1      │   │ feeds(x1, x3) │ │
+   │ │ donkey(x3)   │   └───────────────┘ │
+   │ │ owns(x2, x3) │                     │
+   │ └──────────────┘                     │
+   └──────────────────────────────────────┘
+stored the best reading as π6
+\end{repl}
+
+\begin{tryit}
+\begin{itemize}
+  \item Parse \emph{no farmer feeds his donkey}. In which box is the donkey?
+  \item Add to the model a farmer without a donkey. Does \emph{every farmer feeds his donkey} change its truth value? And \emph{every farmer owns a donkey}?
+  \item Write \emph{another}, for \emph{Pedro owns a donkey. Another donkey sleeps}: a new referent,
+    different from a known one.
+  \item How would you write \emph{Pedro's donkey}, with \emph{'s} as a separate word? What is its type?
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet{kaplan89} is the classical work on demonstratives used to point at something, which we left out.
+  \item \citet{barker95} studies possessives, and where the relation between possessor and possessed comes from.
+  \item \citet{geurts99} discusses where presuppositions can land, and criticizes intermediate accommodation.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 8: relative clauses}
+\label{sec:ex8}
+% session: ex8
+
+\goal{\emph{A teacher who likes John smokes}, \emph{a student
+that Sue likes sleeps}, \emph{every farmer who owns a donkey feeds it}.}
+
+\subsection{The linguistics}
+
+\paragraph{A clause with a gap.} \emph{Who likes John} is a clause without its subject, and
+\emph{that Sue likes} a clause without its object. In both cases, what remains is a
+property: that of liking John, that of being liked by Sue. The
+relative clause then modifies the noun, by intersection, like a
+prepositional phrase. The relative pronoun takes the clause, $R$, and the
+noun, $P$:
+\[
+  \sem{\text{who}}=\lambda R.\lambda P.\lambda x.\,P\,x\oplus R\,x .
+\]
+In many theories, the gap is the trace of a movement of the relative pronoun. Here,
+it is a hypothesis, as for determiners: the relative pronoun introduces it, and it fills a slot
+of the verb. Since the parser ignores the positions, a single entry works for subject and for object
+relatives.
+
+\paragraph{Donkey sentences.} In \emph{every farmer who owns a
+donkey feeds it}, the pronoun is outside the relative clause that contains its antecedent. In first-order logic the
+sentence is a puzzle: \emph{a donkey} must be translated by a universal quantifier to have the pronoun in its scope. With boxes, the donkey is on the
+left of the implication, and what is there is accessible from the right:
+\[
+  \drs{~}{\drs{x\,y\,z}{\cst{farmer}(x)\\\cst{donkey}(y)\\\cst{own}(x,y)\\z=y}\Rightarrow\drs{~}{\cst{feed}(x,z)}}
+\]
+The box says that every farmer feeds every donkey that they own. The universal force of
+\emph{a donkey} comes from its position in the box, and its entry is still the one of
+exercise~1.
+
+\subsection{The model}
+
+We start with the model of exercise 5. With only one farmer and one donkey it does not say much about donkey sentences, and we will change it during the
+session.
+
+\subsection{The lexicon}
+
+The entry of \emph{who} is the definition above, and \emph{that} has the same one. The feature \code{rel=yes} is there for the scoring rules: hypotheses inherit the
+features of the word that introduces them, except \code{pos}:
+\begin{grammar}
+entry who[pos=REL, rel=yes] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (R P x) merge (P x) (R x));
+\end{grammar}
+
+\subsection{Parsing and scoring}
+
+\paragraph{Attachment.} The relative clause belongs to the restrictor of the determiner. The determiner takes the relative pronoun, which takes the noun
+just before it, and the noun takes the hypothesis of the relative pronoun:
+\begin{grammar}
+rule [pos=DET] -0-> [pos=REL] {dir=right} = 3;
+rule [pos=REL] -1-> [pos=N] {dir=left, dist=1} = 4;
+rule [pos=N] -0-> [kind=hyp, rel=yes, bslot=1] {dir=right, dist=1} = 3;
+\end{grammar}
+
+\paragraph{The gap.} The clause follows the relative pronoun. The gap is the subject of a verb that is
+next to the relative pronoun, as in \emph{who likes John}, and otherwise the object, as in \emph{that Sue likes}:
+\begin{grammar}
+rule [pos=REL] -0-> [] {dir=right} = 2;
+rule [pos=V] -0-> [kind=hyp, rel=yes, bslot=0] {dir=left, dist=1} = 2;
+rule [pos=V] -1-> [kind=hyp, rel=yes, bslot=0] {dir=left} = 3;
+\end{grammar}
+
+\paragraph{Subject and object relatives.} In the first sentence the teacher likes John, and in the second one Sue likes the student:
+\begin{repl}
+drterm> :parse a teacher who likes john smokes
+the best reading (52 items):
+1. 9.5  = true
+   ┌───────────────┐
+   │ x1 x2         │
+   ├───────────────┤
+   │ x1 = john     │
+   │ teacher(x2)   │
+   │ likes(x2, x1) │
+   │ smokes(x2)    │
+   └───────────────┘
+stored the best reading as π1
+drterm> :parse a student that sue likes sleeps
+the best reading (48 items):
+1. 8.5  = true
+   ┌───────────────┐
+   │ x1 x2         │
+   ├───────────────┤
+   │ x1 = sue      │
+   │ student(x2)   │
+   │ likes(x1, x2) │
+   │ sleeps(x2)    │
+   └───────────────┘
+stored the best reading as π2
+\end{repl}
+With \emph{every}, the relative clause is on the left of the implication:
+\begin{repl}
+drterm> :parse sue likes every book that john reads
+the best reading (57 items):
+1. 13  = false
+   ┌───────────────────────────────────────┐
+   │ x1 x2                                 │
+   ├───────────────────────────────────────┤
+   │ x1 = john                             │
+   │ x2 = sue                              │
+   │ ┌───────────────┐   ┌───────────────┐ │
+   │ │ x3            │   │               │ │
+   │ ├───────────────┤ ⇒ ├───────────────┤ │
+   │ │ book(x3)      │   │ likes(x2, x3) │ │
+   │ │ reads(x1, x3) │   └───────────────┘ │
+   │ └───────────────┘                     │
+   └───────────────────────────────────────┘
+stored the best reading as π3
+\end{repl}
+
+\paragraph{Donkey sentences.} The antecedent of the pronoun is the donkey, word~6 of the same sentence. The box is the one given above:
+\begin{repl}
+drterm> :parse every farmer who owns a donkey feeds it[coref=.6]
+the best reading (114 items):
+1. 11  = true
+   ┌──────────────────────────────────────┐
+   │                                      │
+   ├──────────────────────────────────────┤
+   │ ┌──────────────┐                     │
+   │ │ x1 x2 x3     │   ┌───────────────┐ │
+   │ ├──────────────┤   │               │ │
+   │ │ farmer(x1)   │ ⇒ ├───────────────┤ │
+   │ │ donkey(x2)   │   │ feeds(x1, x3) │ │
+   │ │ owns(x1, x2) │   └───────────────┘ │
+   │ │ x3 = x2      │                     │
+   │ └──────────────┘                     │
+   └──────────────────────────────────────┘
+stored the best reading as π4
+\end{repl}
+Let us check that the sentence is about all the donkeys. We give Pedro a second donkey, which is not fed. The sentence becomes false:
+\begin{repl}
+drterm> define donkey = {"chiquita", "platero"}
+donkey : Entity -> Bool
+drterm> define owns = {("pedro", "chiquita"), ("pedro", "platero")}
+owns : Entity -> Entity -> Bool
+drterm> :parse every farmer who owns a donkey feeds it[coref=.6]
+the best reading (114 items):
+1. 11  = false
+   ┌──────────────────────────────────────┐
+   │                                      │
+   ├──────────────────────────────────────┤
+   │ ┌──────────────┐                     │
+   │ │ x1 x2 x3     │   ┌───────────────┐ │
+   │ ├──────────────┤   │               │ │
+   │ │ farmer(x1)   │ ⇒ ├───────────────┤ │
+   │ │ donkey(x2)   │   │ feeds(x1, x3) │ │
+   │ │ owns(x1, x2) │   └───────────────┘ │
+   │ │ x3 = x2      │                     │
+   │ └──────────────┘                     │
+   └──────────────────────────────────────┘
+stored the best reading as π5
+\end{repl}
+A definite with the same antecedent works in the same way:
+\begin{repl}
+drterm> :parse every farmer who owns a donkey feeds the[coref=.6] donkey
+the best reading (141 items):
+1. 14  = false
+   ┌──────────────────────────────────────┐
+   │                                      │
+   ├──────────────────────────────────────┤
+   │ ┌──────────────┐                     │
+   │ │ x1 x2 x3     │                     │
+   │ ├──────────────┤   ┌───────────────┐ │
+   │ │ farmer(x1)   │   │               │ │
+   │ │ donkey(x2)   │ ⇒ ├───────────────┤ │
+   │ │ owns(x1, x2) │   │ feeds(x1, x3) │ │
+   │ │ x3 = x2      │   └───────────────┘ │
+   │ │ donkey(x3)   │                     │
+   │ └──────────────┘                     │
+   └──────────────────────────────────────┘
+stored the best reading as π6
+\end{repl}
+
+\paragraph{Everything together.} A definite may contain a relative clause, which may contain a pronoun. In the next sentence, the pronoun lands with the farmer. The description of the
+donkey mentions this pronoun, so the donkey cannot land higher. This is intermediate accommodation again, obtained by the combination of
+exercises 5, 6 and~8:
+\begin{repl}
+drterm> :parse every farmer likes the donkey that likes him[coref=.1]
+the best reading (66 items):
+1. 16  = true
+   ┌───────────────────────────────────────┐
+   │                                       │
+   ├───────────────────────────────────────┤
+   │ ┌───────────────┐                     │
+   │ │ x1 x2 x3      │   ┌───────────────┐ │
+   │ ├───────────────┤   │               │ │
+   │ │ farmer(x1)    │ ⇒ ├───────────────┤ │
+   │ │ x2 = x1       │   │ likes(x1, x3) │ │
+   │ │ donkey(x3)    │   └───────────────┘ │
+   │ │ likes(x3, x2) │                     │
+   │ └───────────────┘                     │
+   └───────────────────────────────────────┘
+stored the best reading as π7
+\end{repl}
+
+\begin{tryit}
+\begin{itemize}
+  \item Do you agree that \emph{every farmer who owns a donkey feeds it} is false when Pedro feeds only one of his two donkeys?
+  \item Parse \emph{no farmer who owns a donkey likes it}. In which models is it true?
+  \item Compare the readings of \emph{every student that a teacher likes sleeps} with \code{:set k 2}. What are the two scopes of
+    \emph{a teacher}?
+  \item Parse \emph{every farmer who owns a donkey feeds his donkey}. Which antecedent does \emph{his} need?
+  \item Write \emph{whose}, for \emph{a farmer whose donkey sleeps}, from the entries of \emph{who} and \emph{his}.
+    Which rules put the intended reading first?
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet[chap.~5]{heim98} gives the standard analysis of relative clauses, with a trace and a variable.
+  \item \citet{geach62} made donkey sentences famous.
+  \item \citet{heim90} compares DRT with the other approach, where the pronoun is a hidden description.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 9: modifiers of verbs}
+\label{sec:ex9}
+% session: ex9
+
+\goal{\emph{John sleeps quietly in Paris}, \emph{a quiet student sleeps quietly}, \emph{John reads a book in Paris}, \emph{John
+never reads a book}.}
+
+\subsection{The linguistics}
+
+\paragraph{Events.} In exercise~3, the modifier of a verb described the subject and not the action (Section~\ref{sec:adverblimit}). \citet{davidson67} proposes that a verb
+also speaks about an \emph{event}: \emph{John sleeps quietly in Paris} says that there is an event $e$, that $e$ is a sleep of John, that $e$ is
+quiet, and that $e$ is in Paris. A verb thus has one more argument:
+\[
+  \sem{\text{sleep}}=\lambda x.\lambda e.\,\drs{~}{\cst{sleep}(e,x)}
+\]
+
+\paragraph{The same operation.} Once it has its subject, a verb is a property of events, as a noun is a property of individuals. We can therefore modify it in the same
+way. The operation $\cst{mod}$ of exercise~3 does not change, and only the type of the thing that is modified does. An adjective and
+its adverb even share their property $M$:
+\begin{center}
+\begin{tabular}{llll}
+  \toprule
+  what is modified & type & modifiers & meaning\\
+  \midrule
+  a noun & $(\tE\to\tD)\to\tE\to\tD$ & \emph{quiet} & $\cst{mod}\,(\lambda x.\,\cst{cond}\,(\cst{quiet}\,x))$\\
+   & & \emph{in Paris} & $\cst{mod}\,(\lambda x.\,\cst{cond}\,(\cst{in}\,x\,\cst{paris}))$\\
+  \midrule
+  a verb & $(\mathsf{v}\to\tD)\to\mathsf{v}\to\tD$ & \emph{quietly} & $\cst{mod}\,(\lambda e.\,\cst{cond}\,(\cst{quiet}\,e))$\\
+   & & \emph{in Paris} & $\cst{mod}\,(\lambda e.\,\cst{cond}\,(\cst{in}\,e\,\cst{paris}))$\\
+   & & \emph{yesterday} & exercise~10\\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Introducing the event.} Something has to introduce the referent $e$, as a determiner introduces the referent of a noun. No word of the
+sentence does it, so it is the role of the verb itself. A modifier must apply before that, while the event is still available:
+\[
+  \text{\emph{John sleeps quietly}:}\qquad \drs{e}{~}\oplus\cst{quietly}\,(\lambda e.\,\drs{~}{\cst{sleep}(e,\cst{john})})\,e
+\]
+The verb therefore takes its modifiers as an argument, $M$, placed between the event and its description:
+\[
+  \sem{\text{sleeps}}=\lambda x.\lambda M.\,\drs{e}{~}\oplus M\,(\lambda e.\,\drs{~}{\cst{sleep}(e,x)})\,e
+\]
+When there are several modifiers, $M$ applies them one after the other. When there is none, $M$ is the identity, and nothing is added to the box. We
+do not have to choose: the parser builds $M$ with the words that it finds.
+
+\paragraph{Never.} Not all adverbials are intersective. \emph{Never} is to verbs what \emph{fake} is to nouns: it brings a negation. \emph{John never sleeps in Paris} does not say that there
+is an event that is not a sleep; it says that there is no event. The negation is therefore outside the event, and \emph{never} takes the
+complete verb phrase.
+
+\subsection{The model}
+
+Events are entities of the model, and the event is the first member of the relation of a verb. The event \code{e1} is John's sleep, and \code{e6} and \code{e7} are his two readings. The
+sleep is quiet, and it takes place in Paris. John reads in London. Mary is a quiet person, but her sleep, \code{e2}, is not quiet:
+\begin{grammar}
+define sleep = {("e1", "john"), ("e2", "mary")};
+define read = {("e6", "john", "waverley"), ("e7", "john", "ivanhoe")};
+define quiet = {"e1", "mary"};
+define in = {("john", "paris"), ("waverley", "paris"),
+                  ("e1", "paris"), ("e6", "london"), ("e7", "london")};
+\end{grammar}
+
+\subsection{The lexicon}
+
+\paragraph{Verbs.} Events have a type of their own, \code{v}. Any name can be used as a type, and with a new one the parser never
+tries an event as the subject of a verb. A modifier of events has the type \code{(v -> d) -> v -> d}, which is therefore also the type of $M$. It is the last
+argument, so slots 0 and 1 are still the subject and the object. The function \code{event} introduces the referent:
+\begin{grammar}
+define event = (lambda (E) new (lambda (e) E e));
+entry sleeps[pos=V] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) event (M (lambda (e) cond (sleep e x))));
+entry reads[pos=V] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) event (M (lambda (e) cond (read e x y))));
+\end{grammar}
+
+\paragraph{Modifiers.} The meanings of \emph{quiet} and \emph{quietly} are the same, and so are those of the two \emph{in}. Only the types differ:
+\begin{grammar}
+entry quiet[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (quiet x));
+entry quietly[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (quiet e));
+entry in[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (in x z)));
+entry in[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (in e z)));
+\end{grammar}
+\emph{Never} takes a property of individuals, because the subject remains outside:
+\begin{grammar}
+entry never[pos=NEG, neg=yes] : (e -> d) -> e -> d = (lambda (P x) neg (P x));
+\end{grammar}
+
+\paragraph{What is not in the file.} The names have again the simple type \code{e} of exercise~1, and there are no relative clauses and no copula. This only keeps the boxes small: a sample file
+puts all the exercises together in one grammar (Section~\ref{sec:further}).
+
+\subsection{Parsing and scoring}
+
+\paragraph{Events and quantifiers.} A quantified noun phrase is not inside $M$. The effect of this negative weight is that, in \emph{John sleeps in every city}, there is
+one sleep for each city, and not a single sleep in all of them:
+\begin{grammar}
+rule [pos=V] -*-> [pos=DET] = -3;
+\end{grammar}
+
+\paragraph{Adverbs and prepositions.} They are good modifiers of a verb. The rules of exercise~3 about the position of the preposition still hold, but the \emph{in} of nouns could still
+modify a verb phrase, which is a property of individuals. This would be the analysis of exercise~3, so it gets a low score:
+\begin{grammar}
+rule [pos=V] -*-> [pos=ADV] = 3;
+rule [pos=V] -*-> [pos=P, ev=yes] = 3;
+rule [pos=P, mod=yes] -1-> [pos=V] = -5;
+\end{grammar}
+
+\paragraph{Negation.} \emph{Never} is above the verb, and above the noun phrases that follow. The verb takes its subject from \emph{never}:
+\begin{grammar}
+rule [pos=NEG] -0-> [pos=V] = 3;
+rule [pos=NEG] -0-> [pos=DET] {dir=right} = 7;
+rule [pos=V] -0-> [kind=hyp, neg=yes] = 4;
+\end{grammar}
+
+\paragraph{Results: adverbs and adjectives.} The modifiers of the verb speak about the event:
+\begin{repl}
+drterm> :parse john sleeps quietly in paris
+the best reading (31 items):
+1. 8  = true
+   ┌─────────────────┐
+   │ x1              │
+   ├─────────────────┤
+   │ sleep(x1, john) │
+   │ quiet(x1)       │
+   │ in(x1, paris)   │
+   └─────────────────┘
+stored the best reading as π1
+\end{repl}
+In the next sentence, \emph{quiet} is about the student and \emph{quietly} about the event. The sentence is false: Mary is quiet but her sleep is not, and
+for John it is the converse:
+\begin{repl}
+drterm> :parse a quiet student sleeps quietly
+the best reading (28 items):
+1. 13  = false
+   ┌───────────────┐
+   │ x1 x2         │
+   ├───────────────┤
+   │ student(x1)   │
+   │ quiet(x1)     │
+   │ sleep(x2, x1) │
+   │ quiet(x2)     │
+   └───────────────┘
+stored the best reading as π2
+\end{repl}
+Since each event has its own properties, John can sleep quietly without doing everything quietly:
+\begin{repl}
+drterm> :parse john reads a book quietly
+the best reading (25 items):
+1. 1.5  = false
+   ┌────────────────────┐
+   │ x1 x2              │
+   ├────────────────────┤
+   │ book(x1)           │
+   │ read(x2, john, x1) │
+   │ quiet(x2)          │
+   └────────────────────┘
+stored the best reading as π3
+\end{repl}
+
+\paragraph{Results: attachment.} \emph{John reads a book in Paris} is still ambiguous. The preposition modifies the book or the event, and the
+model now separates the two readings. \emph{Waverley} is in Paris, but John reads it in London:
+\begin{repl}
+drterm> :set k 2
+k = 2
+drterm> :parse john reads a book in paris
+the 2 best readings (73 items):
+1. 8  = true
+   ┌────────────────────┐
+   │ x1 x2              │
+   ├────────────────────┤
+   │ book(x1)           │
+   │ in(x1, paris)      │
+   │ read(x2, john, x1) │
+   └────────────────────┘
+2. 7  = false
+   ┌────────────────────┐
+   │ x1 x2              │
+   ├────────────────────┤
+   │ book(x1)           │
+   │ read(x2, john, x1) │
+   │ in(x2, paris)      │
+   └────────────────────┘
+stored the best reading as π4
+\end{repl}
+
+\paragraph{Results: negation.} With an object, the first reading says that John reads no book, and the second one that there is a book that he does not read. A modifier of
+the event is inside the negation, with the event:
+\begin{repl}
+drterm> :parse john never reads a book
+the 2 best readings (31 items):
+1. 14  = false
+   ┌──────────────────────────┐
+   │                          │
+   ├──────────────────────────┤
+   │   ┌────────────────────┐ │
+   │   │ x1 x2              │ │
+   │ ¬ ├────────────────────┤ │
+   │   │ book(x1)           │ │
+   │   │ read(x2, john, x1) │ │
+   │   └────────────────────┘ │
+   └──────────────────────────┘
+2. 10  = false
+   ┌──────────────────────────┐
+   │ x1                       │
+   ├──────────────────────────┤
+   │ book(x1)                 │
+   │   ┌────────────────────┐ │
+   │   │ x2                 │ │
+   │ ¬ ├────────────────────┤ │
+   │   │ read(x2, john, x1) │ │
+   │   └────────────────────┘ │
+   └──────────────────────────┘
+stored the best reading as π5
+drterm> :set k 1
+k = 1
+drterm> :parse john never sleeps in paris
+the best reading (31 items):
+1. 16  = false
+   ┌───────────────────────┐
+   │                       │
+   ├───────────────────────┤
+   │   ┌─────────────────┐ │
+   │   │ x1              │ │
+   │ ¬ ├─────────────────┤ │
+   │   │ sleep(x1, john) │ │
+   │   │ in(x1, paris)   │ │
+   │   └─────────────────┘ │
+   └───────────────────────┘
+stored the best reading as π6
+\end{repl}
+
+\begin{tryit}
+\begin{itemize}
+  \item Add \emph{noisily}, and a model in which \emph{John sleeps quietly and smokes noisily} is true. Each verb has its own event.
+  \item Give \emph{with} two entries, for \emph{a student with a book} and for \emph{John reads with Mary}. Which relations do you need in the model?
+  \item With \code{:next}, find the reading of \emph{John sleeps in every city} that has a single event for all the cities. What does it say?
+  \item The predicate \emph{is quiet} can be about an individual. Can it be about an event? Think of \emph{John's sleep is quiet}.
+  \item \emph{Almost}, in \emph{John almost sleeps}, is not intersective. Is it like \emph{never}?
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet{davidson67} is the short paper that introduced events in the meaning of verbs.
+  \item \citet{parsons90} develops the idea into an analysis of a large part of English.
+  \item \citet{champollion15} asks, as we did, where to introduce the event, so that quantifiers and negation work well with it.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 10: tense and temporal modifiers}
+\label{sec:ex10}
+% session: ex10
+
+\goal{\emph{John slept yesterday}, \emph{John did not sleep}, \emph{Sue left on Monday. John slept}, \emph{John
+read a book on every weekday}.}
+
+\subsection{The linguistics}
+
+\paragraph{Tense.} In exercise~9, the verb only introduced the event. Its form also says when the event takes place: this is \emph{tense}. The past is about a time $t$, before the time
+of speech, $\cst{now}$. This time is not new. As \citet{partee73} observed, a tense behaves like a pronoun: if you leave
+the house and say \emph{I didn't turn off the stove}, you speak about a precise moment, not about your whole life. We therefore write the past as in
+exercises 5 and~6, with a presupposition. It takes a property of events, $E$, presupposes $t$, and asserts that there is
+an event at $t$. In \emph{John slept}, after accommodation:
+\[
+  \drs{t\,e}{t\prec\cst{now}\\\cst{sleep}(e,\cst{john})\\\cst{at}(e,t)}
+\]
+
+\paragraph{Temporal modifiers.} \emph{Yesterday} and \emph{on Monday} answer \emph{when}, as \emph{in Paris} answers \emph{where}. They are intersective modifiers of the event, so $\cst{mod}$ applies again:
+\begin{align*}
+  \sem{\text{in}} &= \lambda z.\,\cst{mod}\,(\lambda e.\,\drs{~}{\cst{in}(e,z)})\\
+  \sem{\text{on}} &= \lambda z.\,\cst{mod}\,(\lambda e.\,\drs{~}{\cst{at}(e,z)})
+\end{align*}
+Temporal expressions differ in how they find the time:
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  expression & kind & how the time is found\\
+  \midrule
+  \emph{on Monday} & calendar name & it is a name, like \emph{Paris}\\
+  \emph{yesterday} & deictic & from the time of speech, $\cst{now}$\\
+  \emph{the next day} & anaphoric & from a time of the text, like a pronoun\\
+  \emph{on every weekday} & quantified & for all of them, like \emph{every student}\\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{The model}
+
+The events are those of exercise~9, and a new one, \code{e10}: John reads \emph{Waverley} today. Times are entities too. We are on Wednesday, and the relation \code{before} orders the times. The time \code{lastdays} is the period made of Monday and Tuesday:
+\begin{grammar}
+define weekday = {"monday", "tuesday"};
+define yesterday = "tuesday";
+define now = "wednesday";
+define before = {("monday", "tuesday"), ("monday", "wednesday"), ("tuesday", "wednesday"),
+                 ("lastdays", "wednesday")};
+\end{grammar}
+Finally, \code{at} says during which times an event takes place. The file has the complete list; here is what it says about \code{e1}:
+\begin{center}
+  \code{define at = \{("e1", "monday"), ("e1", "lastdays"), ...\}}
+\end{center}
+
+\subsection{The lexicon}
+
+\paragraph{Tense.} A tense replaces the function \code{event} of exercise~9: it introduces the event, and places it in time with one more modification, \code{mod}. The present
+is at the time \code{now}. The past combines \code{pre}, for the time, and \code{new}, for the event. As a pronoun, it can have an antecedent, \code{coref}; as a
+definite, it can be accommodated:
+\begin{grammar}
+define present = (lambda (E) new (lambda (e) mod (lambda (e) cond (at e now)) E e));
+define past =
+    (lambda (E) pre (lambda (t) merge (cond (t == coref)) (cond (before t now)))
+                    (lambda (t) new (lambda (e) mod (lambda (e) cond (at e t)) E e)));
+\end{grammar}
+
+\paragraph{Verb forms.} The entries are those of exercise~9 with one of these two functions. A feature, \code{tense}, records the tense of the form. The
+third person singular is a present, and the past has its own form:
+\begin{grammar}
+entry sleeps[pos=V, tense=present] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (sleep e x))));
+entry slept[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (sleep e x))));
+\end{grammar}
+In \emph{John did not sleep}, the tense is in the auxiliary. \emph{Sleep} is then a base form, only a property of events, and \emph{did} is the past:
+\begin{grammar}
+entry sleep[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (sleep e x));
+entry did[pos=T] : (v -> d) -> d = (lambda (E) past E);
+\end{grammar}
+
+\paragraph{Ambiguous forms.} \emph{Reads} is a present, but \emph{read} is a past or a base form. Usually the sentence decides: \emph{read} is a base form if there is an auxiliary, and a
+past otherwise. The feature can also be written on the word, as \code{read[tense=past]}, and then only the entries with this value are used.
+The sample file (Section~\ref{sec:further}) also has the plural of the present. There, \emph{all students read a book} counts as a past, and one writes
+\code{read[tense=present]} for the present.
+
+\paragraph{Temporal modifiers.} They have the types of \emph{quietly} and of \emph{in}:
+\begin{grammar}
+entry yesterday[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (at e yesterday));
+entry on[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (at e z)));
+\end{grammar}
+
+\paragraph{Negation.} \emph{Not} has the entry of \emph{never}. (\emph{Never} should speak about all the past times, and it is left as an exercise.)
+\begin{grammar}
+entry not[pos=NEG, neg=yes] : (e -> d) -> e -> d = (lambda (P x) neg (P x));
+\end{grammar}
+
+\subsection{Parsing and scoring}
+
+The rules of exercise~9 still apply, and the new adverbs and prepositions belong to them. The only new rules are about the auxiliary, which takes the verb or its
+modifiers, and stays below the negation:
+\begin{grammar}
+rule [pos=T] -0-> [pos=V] = 3;
+rule [pos=T] -0-> [pos=ADV] = 3;
+rule [pos=T] -0-> [pos=P] = 3;
+rule [pos=T] -0-> [pos=DET] = -3;
+rule [pos=NEG] -0-> [pos=T] = 3;
+\end{grammar}
+
+\paragraph{Tense.} The box has a referent for the time and one for the event:
+\begin{repl}
+drterm> :parse john slept
+the best reading (7 items):
+1. 1.5  = true
+   ┌─────────────────┐
+   │ x1 x2           │
+   ├─────────────────┤
+   │ before(x1, now) │
+   │ sleep(x2, john) │
+   │ at(x2, x1)      │
+   └─────────────────┘
+stored the best reading as π1
+\end{repl}
+
+\paragraph{Temporal modifiers.} John slept on Monday, and not yesterday:
+\begin{repl}
+drterm> :parse john slept on monday
+the best reading (16 items):
+1. 10  = true
+   ┌─────────────────┐
+   │ x1 x2           │
+   ├─────────────────┤
+   │ before(x1, now) │
+   │ sleep(x2, john) │
+   │ at(x2, monday)  │
+   │ at(x2, x1)      │
+   └─────────────────┘
+stored the best reading as π2
+drterm> :parse john slept yesterday
+the best reading (12 items):
+1. 4.5  = false
+   ┌───────────────────┐
+   │ x1 x2             │
+   ├───────────────────┤
+   │ before(x1, now)   │
+   │ sleep(x2, john)   │
+   │ at(x2, yesterday) │
+   │ at(x2, x1)        │
+   └───────────────────┘
+stored the best reading as π3
+\end{repl}
+A quantified time takes scope, like any noun phrase. There is one reading event, and possibly one book, for each day. The time \code{x1} of the tense is the
+whole period, here \code{lastdays}:
+\begin{repl}
+drterm> :parse john read a book on every weekday
+the best reading (49 items):
+1. 7.5  = true
+   ┌──────────────────────────────────────────┐
+   │ x1                                       │
+   ├──────────────────────────────────────────┤
+   │ before(x1, now)                          │
+   │                   ┌────────────────────┐ │
+   │ ┌─────────────┐   │ x3 x4              │ │
+   │ │ x2          │   ├────────────────────┤ │
+   │ ├─────────────┤ ⇒ │ book(x3)           │ │
+   │ │ weekday(x2) │   │ read(x4, john, x3) │ │
+   │ └─────────────┘   │ at(x4, x2)         │ │
+   │                   │ at(x4, x1)         │ │
+   │                   └────────────────────┘ │
+   └──────────────────────────────────────────┘
+stored the best reading as π4
+\end{repl}
+
+\paragraph{Tense and quantifiers.} The presupposed time lands in the main box, and the events stay on the right of the implication. All the students slept during the
+same period, but each one had their own sleep:
+\begin{repl}
+drterm> :parse every student slept
+the best reading (15 items):
+1. 2  = true
+   ┌─────────────────────────────────────┐
+   │ x1                                  │
+   ├─────────────────────────────────────┤
+   │ before(x1, now)                     │
+   │ ┌─────────────┐   ┌───────────────┐ │
+   │ │ x2          │   │ x3            │ │
+   │ ├─────────────┤ ⇒ ├───────────────┤ │
+   │ │ student(x2) │   │ sleep(x3, x2) │ │
+   │ └─────────────┘   │ at(x3, x1)    │ │
+   │                   └───────────────┘ │
+   └─────────────────────────────────────┘
+stored the best reading as π5
+\end{repl}
+
+\paragraph{Tense and negation.} The time also projects out of the negation. The box says that there is a past time at which John did not sleep, which is Partee's
+observation. We did not write any rule for it:
+\begin{repl}
+drterm> :parse john did not sleep
+the best reading (13 items):
+1. 8  = true
+   ┌───────────────────────┐
+   │ x1                    │
+   ├───────────────────────┤
+   │ before(x1, now)       │
+   │   ┌─────────────────┐ │
+   │   │ x2              │ │
+   │ ¬ ├─────────────────┤ │
+   │   │ sleep(x2, john) │ │
+   │   │ at(x2, x1)      │ │
+   │   └─────────────────┘ │
+   └───────────────────────┘
+stored the best reading as π6
+\end{repl}
+
+\paragraph{Tense as an anaphor.} In a text, a tense can take up the time of a previous sentence. The referent of the time is introduced by the verb, so
+the antecedent in \emph{Sue left on Monday} is word~2. With this antecedent, John slept when Sue left:
+\begin{repl}
+drterm> :units clear
+units and context cleared (numbering restarts at π1)
+drterm> :parse sue left on monday
+the best reading (16 items):
+1. 10  = true
+   ┌─────────────────┐
+   │ x1 x2           │
+   ├─────────────────┤
+   │ before(x1, now) │
+   │ leave(x2, sue)  │
+   │ at(x2, monday)  │
+   │ at(x2, x1)      │
+   └─────────────────┘
+stored the best reading as π1
+drterm> :parse john slept[coref=1.2]
+the best reading (7 items):
+1. 1.5  (open: ?p1 → π1.2)
+   ┌─────────────────┐
+   │ x1 x2           │
+   ├─────────────────┤
+   │ x1 = ?p1        │
+   │ before(x1, now) │
+   │ sleep(x2, john) │
+   │ at(x2, x1)      │
+   └─────────────────┘
+stored the best reading as π2
+drterm> :merge (pi1, pi2)
+π3  π1 ⊕ π2  = true
+   ┌─────────────────┐
+   │ x1 x2 x3 x4     │
+   ├─────────────────┤
+   │ before(x1, now) │
+   │ leave(x2, sue)  │
+   │ at(x2, monday)  │
+   │ at(x2, x1)      │
+   │ x3 = x1         │
+   │ before(x3, now) │
+   │ sleep(x4, john) │
+   │ at(x4, x3)      │
+   └─────────────────┘
+\end{repl}
+
+\subsection{What this analysis leaves open}
+
+\begin{itemize}
+  \item \emph{Order of events.} In a narrative, the events of successive
+    sentences follow each other, but not in \emph{John fell. Mary pushed
+    him}. The order depends on the rhetorical relation
+    (Section~\ref{T:sec:sdrt} of the technical document): $\cst{Narration}(\pi_1,\pi_2)$ adds
+    $e_1\prec e_2$, and $\cst{Explanation}(\pi_1,\pi_2)$ adds
+    $e_2\prec e_1$.
+  \item \emph{Aspect.} \emph{John was sleeping when Sue left} says that the sleep contains the time $t$. With \emph{John slept}, the time contains the
+    event. The two need different conditions, and \code{at} only gives the second one.
+  \item \emph{Annotation.} At a large scale, TimeML~\citep{pustejovsky03} annotates events, normalized temporal
+    expressions and their relations. These annotations can give the values of \code{coref} and of the times.
+\end{itemize}
+
+\begin{tryit}
+\begin{itemize}
+  \item Parse \emph{John slept quietly in Paris on Monday}. Does the order of the three modifiers change the box?
+  \item Parse \emph{Sue smokes}. Why is \emph{Sue smoked} false in the model?
+  \item Write an entry for \emph{will}. Which condition replaces \code{before t now}?
+  \item \emph{Never} is not \emph{not}: \emph{John never smoked} speaks about all past times. Write its entry.
+  \item What would be the type of \emph{when}, in \emph{John slept when Sue left}?
+\end{itemize}
+\end{tryit}
+
+\begin{further}
+\begin{itemize}
+  \item \citet{partee73} is the short paper that compares tenses with pronouns.
+  \item \citet[chap.~5]{kamp93} treats tense, aspect and temporal modifiers in DRT.
+  \item \citet{gronn16} give a recent overview of tense.
+  \item \citet{pratt01} analyse quantified time expressions, such as \emph{on every weekday}.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage % each exercise starts on a new page
+\section{Exercise 11: a final test on two pictures}
+\label{sec:ex11}
+% session: ex11
+
+\goal{describe two pictures as models, and decide which sentences are true in them.}
+
+\subsection{The rules}
+
+Each picture shows a small world. This time, you write the grammar:
+\begin{enumerate}
+  \item \emph{Predict.} Look at the picture and say, for each sentence, whether it is true or false.
+  \item \emph{Define the model.} The labels are the names of the entities, in lower case. The objects without a label need a name too, such as \code{"bench1"}. A model is complete: a fact that
+    you do not write is false.
+  \item \emph{Write the lexicon.} Start from \code{ex9.usem}. Exercises 3, 6 and 8 have the other constructions.
+  \item \emph{Parse.} Compare the truth value of the first reading with your prediction. If they differ, look at the box: is the problem in the model, in an
+    entry, or in the scores?
+\end{enumerate}
+A picture shows a single moment. All the sentences are in the present, so there is no need for time: the verbs introduce an event, as in exercise~9, and nothing says when it takes
+place. A solution is in \code{ex11.usem}, and the answers are at the end.
+
+\clearpage
+\subsection{First picture: the blocks world}
+
+This world is inspired by Winograd's program SHRDLU~\citeyearpar{winograd72}. You need the relations \code{on}, \code{in}, \code{supports} and \code{bigger}.
+\emph{Bigger} is new. It is a predicate with an object, like \emph{on} in \emph{is on the table}, and \emph{than} adds nothing:
+\begin{grammar}
+entry bigger[pos=CMP, use=pred] : e -> e -> d = (lambda (z x) cond (bigger x z));
+entry than[pos=THAN] : e -> e = (lambda (x) x);
+\end{grammar}
+\begin{center}
+  \includegraphics[width=.82\textwidth]{shrdlu.png}
+\end{center}
+\begin{center}
+\begin{tabular}{rl}
+  \toprule
+  1 & \emph{the green pyramid is on the red block}\\
+  2 & \emph{a pyramid is in the box}\\
+  3 & \emph{every small block is on the table}\\
+  4 & \emph{no pyramid is bigger than a block}\\
+  5 & \emph{every pyramid is on a block}\\
+  6 & \emph{every block that supports a pyramid is on the table}\\
+  7 & \emph{the block that supports a blue block is red}\\
+  8 & \emph{every red block is bigger than a blue block}\\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\begin{tryit}
+\begin{itemize}
+  \item Is \emph{the red block is bigger than the green block} true? And \emph{the green block is bigger than the red block}?
+  \item Move one object, so that sentence~5 becomes true. Which other answer changes?
+\end{itemize}
+\end{tryit}
+
+\clearpage
+\subsection{Second picture: people and animals}
+
+John and Mary are students, Sue is a teacher and Pedro is a farmer. The verbs \emph{sleeps}, \emph{reads}, \emph{jumps}, \emph{chases} and \emph{feeds} have events; \emph{holds} is a simple relation.
+\begin{center}
+  \includegraphics[width=.82\textwidth]{drtworld.png}
+\end{center}
+\begin{center}
+\begin{tabular}{rl}
+  \toprule
+  9 & \emph{a red fox chases a white rabbit}\\
+  10 & \emph{a brown fox jumps over the lazy dog}\\
+  11 & \emph{every cat sleeps}\\
+  12 & \emph{the cat that sleeps is black}\\
+  13 & \emph{no fox is red}\\
+  14 & \emph{a cat that is on the fence sleeps}\\
+  15 & \emph{a black cat sleeps under the tree}\\
+  16 & \emph{every student reads a book}\\
+  17 & \emph{every student reads a red book}\\
+  18 & \emph{every student who holds a book reads it[coref=.6]}\\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\begin{tryit}
+\begin{itemize}
+  \item Sentence~16 has two scopes. What is the truth value of the other one?
+  \item In sentence~18, what is the antecedent of \emph{it}? Why can it not be used in a following sentence?
+  \item Write a sentence with \emph{every} and a relative clause that is true in this picture, and one that is false.
+\end{itemize}
+\end{tryit}
+
+\clearpage
+\subsection{Answers}
+
+\paragraph{First picture.}\leavevmode
+\begin{center}
+\begin{tabular}{rl@{\qquad}l}
+  \toprule
+  1 & \emph{the green pyramid is on the red block} & true\\
+  2 & \emph{a pyramid is in the box} & true\\
+  3 & \emph{every small block is on the table} & true\\
+  4 & \emph{no pyramid is bigger than a block} & true\\
+  5 & \emph{every pyramid is on a block} & false\\
+  6 & \emph{every block that supports a pyramid is on the table} & true\\
+  7 & \emph{the block that supports a blue block is red} & true\\
+  8 & \emph{every red block is bigger than a blue block} & false\\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+In sentence~8, the block \code{b1} is red, and no blue block is smaller. For the two sentences about \emph{the red block}, \drterm{} answers:
+\begin{repl}
+drterm> :set output eval
+output = eval
+drterm> :parse the red block is bigger than the green block
+the best reading (93 items):
+1. 28  = true
+stored the best reading as π1
+drterm> :parse the green block is bigger than the red block
+the best reading (93 items):
+1. 28  = true
+stored the best reading as π2
+\end{repl}
+Both are true. The picture has two red blocks, a large one and a small one, and our entry of \emph{the} (exercise~6) only asks for a red block; it does not say
+that there is only one. In a text, \code{coref} tells which one is meant. Without an antecedent, a speaker of English would find these sentences odd.
+
+If \code{p4} leaves the box and goes on a block, sentence~5 becomes true, and sentence~2 false.
+
+\paragraph{Second picture.}\leavevmode
+\begin{center}
+\begin{tabular}{rl@{\qquad}l}
+  \toprule
+  9 & \emph{a red fox chases a white rabbit} & true\\
+  10 & \emph{a brown fox jumps over the lazy dog} & true\\
+  11 & \emph{every cat sleeps} & false\\
+  12 & \emph{the cat that sleeps is black} & true\\
+  13 & \emph{no fox is red} & false\\
+  14 & \emph{a cat that is on the fence sleeps} & false\\
+  15 & \emph{a black cat sleeps under the tree} & true\\
+  16 & \emph{every student reads a book} & true\\
+  17 & \emph{every student reads a red book} & false\\
+  18 & \emph{every student who holds a book reads it[coref=.6]} & true\\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+Sentence~16 is true because each student reads a book. The other scope, the second reading, asks for one book that they both read, and it is false:
+\begin{repl}
+drterm> :set output both
+output = both
+drterm> :set k 2
+k = 2
+drterm> :parse every student reads a book
+the 2 best readings (33 items):
+1. 8.5  = true
+   ┌────────────────────────────────────────┐
+   │                                        │
+   ├────────────────────────────────────────┤
+   │ ┌─────────────┐   ┌──────────────────┐ │
+   │ │ x1          │   │ x2 x3            │ │
+   │ ├─────────────┤ ⇒ ├──────────────────┤ │
+   │ │ student(x1) │   │ book(x2)         │ │
+   │ └─────────────┘   │ read(x3, x1, x2) │ │
+   │                   └──────────────────┘ │
+   └────────────────────────────────────────┘
+2. 7  = false
+   ┌────────────────────────────────────────┐
+   │ x1                                     │
+   ├────────────────────────────────────────┤
+   │ book(x1)                               │
+   │ ┌─────────────┐   ┌──────────────────┐ │
+   │ │ x2          │   │ x3               │ │
+   │ ├─────────────┤ ⇒ ├──────────────────┤ │
+   │ │ student(x2) │   │ read(x3, x2, x1) │ │
+   │ └─────────────┘   └──────────────────┘ │
+   └────────────────────────────────────────┘
+stored the best reading as π3
+\end{repl}
+In sentence~18, \emph{it} is the book, word~6. Its referent is introduced on the left of the implication. It is accessible on the right, but not from a following sentence (exercise~5).
+
+\begin{further}
+\begin{itemize}
+  \item \citet{winograd72} describes SHRDLU, which talks about the blocks world, understands orders and carries them out.
+  \item \citet[chap.~1]{blackburn05} programs the evaluation of formulas in a model.
+  \item \citet{young14} define the meaning of a sentence as the set of pictures that it describes.
+\end{itemize}
+\end{further}
+
+%======================================================================
+\vfill\clearpage
+\section{Going further}
+% session: sample
+\label{sec:further}
+
+The grammar stops here. A sample file gathers all the exercises, with a larger vocabulary, a blocks world and a list of sentences to try:
+\begin{center}
+\code{python -m usem usem/sample.usem}
+\end{center}
+One extension is only sketched, to show how it would fit.
+
+\subsection{Plurals}
+\label{sec:plurals}
+
+This section only records a direction. Following \citet{link83} and the
+plural DRSs of \citet{kamp93}, plural noun phrases introduce
+referents $X$ for \emph{groups}. Groups are entities, of type $\tE$, so types
+and compilation do not change; the model gets sums of entities, a membership
+relation $x\in X$ and a cardinality $|X|$. Distributing a predicate over a
+group needs no new constant:
+\[
+  \cst{dist}=\lambda P.\lambda X.\,\cst{imp}\,(\lambda x.\,\cst{cond}\,(x\in X))\,P
+  \qquad (\tE\to\tD)\to\tE\to\tD .
+\]
+A numeral has two entries, which differ in how the group enters the verb
+phrase:
+\[
+\begin{array}{ll}
+  \cst{two}_{\mathrm{coll}}=\lambda P.\lambda Q.\,\cst{new}\,(\lambda X.\,\cst{cond}\,(|X|=2)\oplus\cst{dist}\,P\,X\oplus Q\,X) & \text{(collective)}\\[2pt]
+  \cst{two}_{\mathrm{dist}}=\lambda P.\lambda Q.\,\cst{new}\,(\lambda X.\,\cst{cond}\,(|X|=2)\oplus\cst{dist}\,P\,X\oplus\cst{dist}\,Q\,X) & \text{(distributive)}
+\end{array}
+\]
+where $\oplus$ abbreviates $\cst{merge}$. The distributive reading of
+\emph{two students read a book}, with one book per student, is
+\[
+  \drs{X}{|X|=2\\\drs{x_1}{x_1\in X}\Rightarrow\drs{~}{\cst{student}(x_1)}\\\drs{x_2}{x_2\in X}\Rightarrow\drs{x_3}{\cst{book}(x_3)\\\cst{read}(x_2,x_3)}}
+\]
+Points to settle:
+\begin{itemize}
+  \item \emph{The choice between the entries} is a lexical ambiguity, to be
+    scored like an arc: \emph{gather} selects the collective entry,
+    \emph{sleep} the distributive one.
+  \item \emph{Plural anaphora.} \emph{They} is $X={?p}$, but its antecedent may be
+    several nodes, as in \emph{John met Mary. They\dots}, with a decoration such as
+    $\mathrm{coref}=1.1{+}1.3$ and $X$ equal to their sum. After \emph{every
+    student read a book}, \emph{they} refers to the students, although the
+    referent of \emph{every} is not accessible. Kamp and Reyle build the
+    group by abstraction over the implication.
+  \item \emph{Plural definites}: \emph{the students} presupposes a group
+    (Section~\ref{sec:ex6}), and accommodation must take the
+    largest one.
+  \item \emph{Proportional quantifiers} such as \emph{most} are not
+    expressible with $\cst{imp}$ and $\cst{neg}$; DRT uses duplex conditions, that is, one
+    more constant of the type of $\cst{imp}$.
+\end{itemize}
+
+\begin{further}
+\begin{itemize}
+  \item \citet{link83} is the source of the analysis of groups as sums of entities.
+  \item \citet[chap.~4]{kamp93} treats plurals in DRT, including plural pronouns and duplex conditions.
+  \item \citet{nouwen16} is a recent and short overview of plurals.
+\end{itemize}
+\end{further}
+
+\begin{thebibliography}{}
+\raggedright
+\interlinepenalty=10000 % no page break inside an entry
+\bibitem[Barker(1995)]{barker95} Barker, Chris. 1995. \emph{Possessive Descriptions}. Stanford: CSLI Publications.
+\bibitem[Barwise and Cooper(1981)]{barwise81} Barwise, Jon, and Robin Cooper. 1981. ``Generalized Quantifiers and Natural Language.'' \emph{Linguistics and Philosophy} 4: 159--219.
+\bibitem[Beaver, Geurts, and Denlinger(2024)]{seppre} Beaver, David I., Bart Geurts, and Kristie Denlinger. 2024. ``Presupposition.'' In \emph{The Stanford Encyclopedia of Philosophy}, Fall 2024 edition, edited by Edward N. Zalta and Uri Nodelman. \url{https://plato.stanford.edu/archives/fall2024/entries/presupposition/}.
+\bibitem[Blackburn and Bos(2005)]{blackburn05} Blackburn, Patrick, and Johan Bos. 2005. \emph{Representation and Inference for Natural Language: A First Course in Computational Semantics}. Stanford: CSLI Publications.
+\bibitem[Bos(2003)]{bos03} Bos, Johan. 2003. ``Implementing the Binding and Accommodation Theory for Anaphora Resolution and Presupposition Projection.'' \emph{Computational Linguistics} 29 (2): 185--210.
+\bibitem[Bos(2008)]{bos08} Bos, Johan. 2008. ``Wide-Coverage Semantic Analysis with Boxer.'' In \emph{Semantics in Text Processing: STEP 2008 Conference Proceedings}, 277--286.
+\bibitem[Champollion(2015)]{champollion15} Champollion, Lucas. 2015. ``The Interaction of Compositional Semantics and Event Semantics.'' \emph{Linguistics and Philosophy} 38 (1): 31--66.
+\bibitem[Davidson(1967)]{davidson67} Davidson, Donald. 1967. ``The Logical Form of Action Sentences.'' In \emph{The Logic of Decision and Action}, edited by Nicholas Rescher, 81--95. Pittsburgh: University of Pittsburgh Press.
+\bibitem[Futrell, Mahowald, and Gibson(2015)]{futrell15} Futrell, Richard, Kyle Mahowald, and Edward Gibson. 2015. ``Large-Scale Evidence of Dependency Length Minimization in 37 Languages.'' \emph{Proceedings of the National Academy of Sciences} 112 (33): 10336--10341.
+\bibitem[Geach(1962)]{geach62} Geach, Peter T. 1962. \emph{Reference and Generality}. Ithaca: Cornell University Press.
+\bibitem[Geurts(1997)]{geurts97} Geurts, Bart. 1997. ``Good News about the Description Theory of Names.'' \emph{Journal of Semantics} 14 (4): 319--348.
+\bibitem[Geurts(1999)]{geurts99} Geurts, Bart. 1999. \emph{Presuppositions and Pronouns}. Amsterdam: Elsevier.
+\bibitem[Geurts, Beaver, and Maier(2024)]{sepdrt} Geurts, Bart, David I. Beaver, and Emar Maier. 2024. ``Discourse Representation Theory.'' In \emph{The Stanford Encyclopedia of Philosophy}, Winter 2024 edition, edited by Edward N. Zalta and Uri Nodelman. \url{https://plato.stanford.edu/archives/win2024/entries/discourse-representation-theory/}.
+\bibitem[Gr{\o}nn and von Stechow(2016)]{gronn16} Gr{\o}nn, Atle, and Arnim von Stechow. 2016. ``Tense.'' In \emph{The Cambridge Handbook of Formal Semantics}, edited by Maria Aloni and Paul Dekker, 313--341. Cambridge: Cambridge University Press.
+\bibitem[Heim(1982)]{heim82} Heim, Irene. 1982. ``The Semantics of Definite and Indefinite Noun Phrases.'' PhD diss., University of Massachusetts, Amherst.
+\bibitem[Heim(1990)]{heim90} Heim, Irene. 1990. ``E-Type Pronouns and Donkey Anaphora.'' \emph{Linguistics and Philosophy} 13 (2): 137--177.
+\bibitem[Heim and Kratzer(1998)]{heim98} Heim, Irene, and Angelika Kratzer. 1998. \emph{Semantics in Generative Grammar}. Oxford: Blackwell.
+\bibitem[Kamp(1975)]{kamp75} Kamp, Hans. 1975. ``Two Theories about Adjectives.'' In \emph{Formal Semantics of Natural Language}, edited by Edward L. Keenan, 123--155. Cambridge: Cambridge University Press.
+\bibitem[Kamp(1981)]{kamp81} Kamp, Hans. 1981. ``A Theory of Truth and Semantic Representation.'' In \emph{Formal Methods in the Study of Language}, edited by Jeroen Groenendijk, Theo Janssen and Martin Stokhof, 277--322. Amsterdam: Mathematisch Centrum.
+\bibitem[Kamp and Reyle(1993)]{kamp93} Kamp, Hans, and Uwe Reyle. 1993. \emph{From Discourse to Logic}. Dordrecht: Kluwer.
+\bibitem[Kaplan(1989)]{kaplan89} Kaplan, David. 1989. ``Demonstratives.'' In \emph{Themes from Kaplan}, edited by Joseph Almog, John Perry and Howard Wettstein, 481--563. New York: Oxford University Press.
+\bibitem[Link(1983)]{link83} Link, Godehard. 1983. ``The Logical Analysis of Plurals and Mass Terms: A Lattice-Theoretical Approach.'' In \emph{Meaning, Use and Interpretation of Language}, edited by Rainer B\"auerle, Christoph Schwarze and Arnim von Stechow, 302--323. Berlin: De Gruyter.
+\bibitem[Ludlow(2023)]{sepdesc} Ludlow, Peter. 2023. ``Descriptions.'' In \emph{The Stanford Encyclopedia of Philosophy}, Winter 2023 edition, edited by Edward N. Zalta and Uri Nodelman. \url{https://plato.stanford.edu/archives/win2023/entries/descriptions/}.
+\bibitem[McNally(2016)]{mcnally16} McNally, Louise. 2016. ``Modification.'' In \emph{The Cambridge Handbook of Formal Semantics}, edited by Maria Aloni and Paul Dekker, 442--464. Cambridge: Cambridge University Press.
+\bibitem[Morzycki(2015)]{morzycki15} Morzycki, Marcin. 2015. \emph{Modification}. Cambridge: Cambridge University Press.
+\bibitem[Nouwen(2016)]{nouwen16} Nouwen, Rick. 2016. ``Plurality.'' In \emph{The Cambridge Handbook of Formal Semantics}, edited by Maria Aloni and Paul Dekker, 267--284. Cambridge: Cambridge University Press.
+\bibitem[Nouwen et~al.(2022)]{sepdyn} Nouwen, Rick, Adrian Brasoveanu, Jan van Eijck, and Albert Visser. 2022. ``Dynamic Semantics.'' In \emph{The Stanford Encyclopedia of Philosophy}, Fall 2022 edition, edited by Edward N. Zalta and Uri Nodelman. \url{https://plato.stanford.edu/archives/fall2022/entries/dynamic-semantics/}.
+\bibitem[Parsons(1990)]{parsons90} Parsons, Terence. 1990. \emph{Events in the Semantics of English: A Study in Subatomic Semantics}. Cambridge, MA: MIT Press.
+\bibitem[Partee(1973)]{partee73} Partee, Barbara H. 1973. ``Some Structural Analogies between Tenses and Pronouns in English.'' \emph{Journal of Philosophy} 70 (18): 601--609.
+\bibitem[Partee and Rooth(1983)]{partee83} Partee, Barbara H., and Mats Rooth. 1983. ``Generalized Conjunction and Type Ambiguity.'' In \emph{Meaning, Use and Interpretation of Language}, edited by Rainer B\"auerle, Christoph Schwarze and Arnim von Stechow, 361--383. Berlin: De Gruyter.
+\bibitem[Pratt and Francez(2001)]{pratt01} Pratt, Ian, and Nissim Francez. 2001. ``Temporal Prepositions and Temporal Generalized Quantifiers.'' \emph{Linguistics and Philosophy} 24 (2): 187--222.
+\bibitem[Pustejovsky et~al.(2003)]{pustejovsky03} Pustejovsky, James, Jos\'e Casta\~no, Robert Ingria, Roser Saur\'i, Robert Gaizauskas, Andrea Setzer, and Graham Katz. 2003. ``TimeML: Robust Specification of Event and Temporal Expressions in Text.'' In \emph{Proceedings of the Fifth International Workshop on Computational Semantics}. Tilburg.
+\bibitem[Russell(1905)]{russell05} Russell, Bertrand. 1905. ``On Denoting.'' \emph{Mind} 14: 479--493.
+\bibitem[Szabolcsi(2010)]{szabolcsi10} Szabolcsi, Anna. 2010. \emph{Quantification}. Cambridge: Cambridge University Press.
+\bibitem[van der Sandt(1992)]{vandersandt92} van der Sandt, Rob A. 1992. ``Presupposition Projection as Anaphora Resolution.'' \emph{Journal of Semantics} 9 (4): 333--377.
+\bibitem[Westerst{\aa}hl(2024)]{sepgq} Westerst{\aa}hl, Dag. 2024. ``Generalized Quantifiers.'' In \emph{The Stanford Encyclopedia of Philosophy}, Fall 2024 edition, edited by Edward N. Zalta and Uri Nodelman. \url{https://plato.stanford.edu/archives/fall2024/entries/generalized-quantifiers/}.
+\bibitem[Winograd(1972)]{winograd72} Winograd, Terry. 1972. \emph{Understanding Natural Language}. New York: Academic Press.
+\bibitem[Winter(2001)]{winter01} Winter, Yoad. 2001. \emph{Flexibility Principles in Boolean Semantics}. Cambridge, MA: MIT Press.
+\bibitem[Winter(2016)]{winter16} Winter, Yoad. 2016. \emph{Elements of Formal Semantics}. Edinburgh: Edinburgh University Press.
+\bibitem[Young et~al.(2014)]{young14} Young, Peter, Alice Lai, Micah Hodosh, and Julia Hockenmaier. 2014. ``From Image Descriptions to Visual Denotations: New Similarity Metrics for Semantic Inference over Event Descriptions.'' \emph{Transactions of the Association for Computational Linguistics} 2: 67--78.
+\bibitem[Zamparelli(2011)]{zamparelli11} Zamparelli, Roberto. 2011. ``Coordination.'' In \emph{Semantics: An International Handbook of Natural Language Meaning}, edited by Klaus von Heusinger, Claudia Maienborn and Paul Portner, vol.~2, 1713--1741. Berlin: De Gruyter.
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,286 @@
+# Exercise 11: two pictures, a final test (see doc/tutorial.pdf). A solution.
+#   python -m usem usem/tutorial/ex11.usem
+
+# sentences denote boxes
+axiom d;
+
+# ------------------------------- first picture (doc/shrdlu.png)
+define block = {"b1", "b3", "b5", "b6"};
+define pyramid = {"p2", "p4", "p7"};
+define box = {"box1"};
+define table = {"table1"};
+define on = {("b1", "table1"), ("b3", "table1"), ("b5", "table1"), ("box1", "table1"),
+             ("letter1", "table1"), ("p2", "b1"), ("p7", "b3"), ("b6", "b5"),
+             # second picture
+             ("john", "bench1"), ("mary", "bench1"), ("bird1", "tree1"),
+             ("felix", "fence1"), ("bird2", "chiquita")};
+define in = {("p4", "box1")};
+define supports = {("table1", "b1"), ("table1", "b3"), ("table1", "b5"), ("table1", "box1"),
+                   ("table1", "letter1"), ("b1", "p2"), ("b3", "p7"), ("b5", "b6")};
+define big = {"b3", "b5", "b6"};
+define small = {"b1", "p2", "p4", "p7"};
+# from the largest to the smallest: b5 b3 b6 b1 p7 p2 p4
+define bigger = {("b5", "b3"), ("b5", "b6"), ("b5", "b1"), ("b5", "p7"), ("b5", "p2"),
+                 ("b5", "p4"), ("b3", "b6"), ("b3", "b1"), ("b3", "p7"), ("b3", "p2"),
+                 ("b3", "p4"), ("b6", "b1"), ("b6", "p7"), ("b6", "p2"), ("b6", "p4"),
+                 ("b1", "p7"), ("b1", "p2"), ("b1", "p4"), ("p7", "p2"), ("p7", "p4"),
+                 ("p2", "p4")};
+
+# ----------------------------- second picture (doc/drtworld.png)
+define student = {"john", "mary"};
+define teacher = {"sue"};
+define farmer = {"pedro"};
+define man = {"john", "pedro"};
+define woman = {"mary", "sue"};
+define cat = {"tom", "felix"};
+define dog = {"rex"};
+define fox = {"reynard", "fox2"};
+define rabbit = {"rabbit1"};
+define bird = {"bird1", "bird2"};
+define donkey = {"chiquita"};
+define horse = {"rosinante"};
+define tree = {"tree1"};
+define bench = {"bench1"};
+define fence = {"fence1"};
+define book = {"book1", "book2"};
+define letter = {"letter1", "letter2"};
+define old = {"sue", "pedro"};
+define young = {"john", "mary"};
+define lazy = {"rex"};
+define holds = {("john", "book1"), ("mary", "book2"), ("sue", "letter2")};
+define behind = {("rosinante", "fence1")};
+# events, without time
+define sleep = {("e1", "tom")};
+define read = {("e2", "john", "book1"), ("e3", "mary", "book2")};
+define jump = {("e4", "reynard")};
+define chase = {("e5", "fox2", "rabbit1")};
+define feed = {("e6", "pedro", "chiquita")};
+define under = {("tom", "tree1"), ("e1", "tree1")};
+define over = {("e4", "rex")};
+
+# ------------------------------------------- colours, both pictures
+define red = {"b1", "b5", "p7", "bird1", "book1", "fox2"};
+define green = {"b3", "p2"};
+define blue = {"b6", "p4", "book2", "bird2"};
+define white = {"box1", "letter1", "letter2", "rabbit1", "rosinante"};
+define black = {"tom"};
+define brown = {"rex", "reynard"};
+define grey = {"felix", "chiquita"};
+
+# ------------------------------------------------------------- names
+entry john[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "john"))) Q);
+entry mary[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "mary"))) Q);
+entry sue[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "sue"))) Q);
+entry pedro[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "pedro"))) Q);
+entry tom[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "tom"))) Q);
+entry felix[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "felix"))) Q);
+entry rex[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "rex"))) Q);
+entry reynard[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "reynard"))) Q);
+entry rosinante[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "rosinante"))) Q);
+entry chiquita[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "chiquita"))) Q);
+
+# ------------------------------------------------ nouns, determiners
+entry block[pos=N, num=sg] : e -> d = (lambda (x) cond (block x));
+entry pyramid[pos=N, num=sg] : e -> d = (lambda (x) cond (pyramid x));
+entry box[pos=N, num=sg] : e -> d = (lambda (x) cond (box x));
+entry table[pos=N, num=sg] : e -> d = (lambda (x) cond (table x));
+entry student[pos=N, num=sg] : e -> d = (lambda (x) cond (student x));
+entry teacher[pos=N, num=sg] : e -> d = (lambda (x) cond (teacher x));
+entry farmer[pos=N, num=sg] : e -> d = (lambda (x) cond (farmer x));
+entry man[pos=N, num=sg] : e -> d = (lambda (x) cond (man x));
+entry woman[pos=N, num=sg] : e -> d = (lambda (x) cond (woman x));
+entry cat[pos=N, num=sg] : e -> d = (lambda (x) cond (cat x));
+entry dog[pos=N, num=sg] : e -> d = (lambda (x) cond (dog x));
+entry fox[pos=N, num=sg] : e -> d = (lambda (x) cond (fox x));
+entry rabbit[pos=N, num=sg] : e -> d = (lambda (x) cond (rabbit x));
+entry bird[pos=N, num=sg] : e -> d = (lambda (x) cond (bird x));
+entry donkey[pos=N, num=sg] : e -> d = (lambda (x) cond (donkey x));
+entry horse[pos=N, num=sg] : e -> d = (lambda (x) cond (horse x));
+entry tree[pos=N, num=sg] : e -> d = (lambda (x) cond (tree x));
+entry bench[pos=N, num=sg] : e -> d = (lambda (x) cond (bench x));
+entry fence[pos=N, num=sg] : e -> d = (lambda (x) cond (fence x));
+entry book[pos=N, num=sg] : e -> d = (lambda (x) cond (book x));
+entry letter[pos=N, num=sg] : e -> d = (lambda (x) cond (letter x));
+entry every[pos=DET, num=sg] : (e -> d) -> (e -> d) -> d = (lambda (P Q) imp P Q);
+entry a[pos=DET, num=sg] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry an[pos=DET, num=sg] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry no[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) neg (new (lambda (x) merge (P x) (Q x))));
+entry the[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) merge (cond (x == coref)) (P x)) Q);
+entry it[pos=PRO, num=sg, accom=no] : (e -> d) -> d = (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry he[pos=PRO, num=sg, accom=no] : (e -> d) -> d = (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry she[pos=PRO, num=sg, accom=no] : (e -> d) -> d = (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry him[pos=PRO, num=sg, accom=no] : (e -> d) -> d = (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+
+# ------------------------------------------------ modifiers of nouns
+define mod = (lambda (M P x) merge (P x) (M x));
+entry big[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (big x));
+entry big[pos=A, use=pred] : e -> d = (lambda (x) cond (big x));
+entry small[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (small x));
+entry small[pos=A, use=pred] : e -> d = (lambda (x) cond (small x));
+entry red[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (red x));
+entry red[pos=A, use=pred] : e -> d = (lambda (x) cond (red x));
+entry green[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (green x));
+entry green[pos=A, use=pred] : e -> d = (lambda (x) cond (green x));
+entry blue[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (blue x));
+entry blue[pos=A, use=pred] : e -> d = (lambda (x) cond (blue x));
+entry white[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (white x));
+entry white[pos=A, use=pred] : e -> d = (lambda (x) cond (white x));
+entry black[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (black x));
+entry black[pos=A, use=pred] : e -> d = (lambda (x) cond (black x));
+entry brown[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (brown x));
+entry brown[pos=A, use=pred] : e -> d = (lambda (x) cond (brown x));
+entry grey[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (grey x));
+entry grey[pos=A, use=pred] : e -> d = (lambda (x) cond (grey x));
+entry lazy[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (lazy x));
+entry lazy[pos=A, use=pred] : e -> d = (lambda (x) cond (lazy x));
+entry old[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (old x));
+entry old[pos=A, use=pred] : e -> d = (lambda (x) cond (old x));
+entry young[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (young x));
+entry young[pos=A, use=pred] : e -> d = (lambda (x) cond (young x));
+entry in[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (in x z)));
+entry in[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (in x z));
+entry on[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (on x z)));
+entry on[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (on x z));
+entry under[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (under x z)));
+entry under[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (under x z));
+entry behind[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (behind x z)));
+entry behind[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (behind x z));
+entry bigger[pos=CMP, use=pred] : e -> e -> d = (lambda (z x) cond (bigger x z));
+entry smaller[pos=CMP, use=pred] : e -> e -> d = (lambda (z x) cond (bigger z x));
+entry than[pos=THAN] : e -> e = (lambda (x) x);
+entry is[pos=COP] : (e -> d) -> e -> d = (lambda (P x) P x);
+entry is[pos=COP, eq=yes] : e -> e -> d = (lambda (y x) cond (x == y));
+
+# ------------------------------------ coordination, relative clauses
+entry and[pos=C, conj=s] : d -> d -> d = (lambda (K L) merge K L);
+entry and[pos=C, conj=vp] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (P Q x) merge (P x) (Q x));
+entry and[pos=C, conj=np] : e -> e -> (e -> d) -> d =
+    (lambda (x y P) merge (P x) (P y));
+entry who[pos=REL, rel=yes] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (R P x) merge (P x) (R x));
+entry that[pos=REL, rel=yes] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (R P x) merge (P x) (R x));
+
+# ------------------------------------------------------------- verbs
+entry supports[pos=V, num=sg] : e -> e -> d = (lambda (x y) cond (supports x y));
+entry holds[pos=V, num=sg] : e -> e -> d = (lambda (x y) cond (holds x y));
+define event = (lambda (E) new (lambda (e) E e));
+entry sleeps[pos=V, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) event (M (lambda (e) cond (sleep e x))));
+entry jumps[pos=V, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) event (M (lambda (e) cond (jump e x))));
+entry reads[pos=V, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) event (M (lambda (e) cond (read e x y))));
+entry chases[pos=V, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) event (M (lambda (e) cond (chase e x y))));
+entry feeds[pos=V, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) event (M (lambda (e) cond (feed e x y))));
+entry under[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (under e z)));
+entry over[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (over e z)));
+
+# ============================================================ scores
+# those of the sample file, without tense, negation, give and put
+# ------------------------------------------------------------------ locality
+# functors are close to their arguments
+rule [] -*-> [] = -0.5 * dist;
+
+# ------------------------------------------------- noun phrases (1, 2)
+# a noun is the restrictor of the determiner just before it
+rule [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 3;
+# a determiner's restrictor is not a verb, nor a predicate
+rule [pos=DET] -0-> [pos=V] = -3;
+rule [pos=DET] -0-> [pos=COP] = -3;
+rule [pos=DET] -0-> [use=pred] = -3;
+# and a noun is not a scope
+rule [pos=DET] -1-> [pos=N] = -3;
+
+# --------------------------------------- verbs and their arguments (2)
+# subject on the left, objects on the right
+rule [pos=V] -0-> [] {dir=left} = 2;
+rule [pos=V] -1-> [] {dir=right} = 2;
+# agreement in number, for the words that have one
+rule [pos=V, num=?n] -0-> [num=?n] = 1;
+rule [pos=V, num=sg] -0-> [num=pl] = -2;
+rule [pos=V, num=pl] -0-> [num=sg] = -2;
+rule [pos=DET, num=?n] -0-> [num=?n] = 1;
+# read is a past, unless a feature says otherwise
+# case, when it is given, decides
+rule [pos=V] -0-> [case=nom] = 5;
+rule [pos=V] -1-> [case=acc] = 5;
+rule [pos=V] -0-> [case=acc] = -5;
+rule [pos=V] -1-> [case=nom] = -5;
+
+# ----------------------------------------------------------- scope (2)
+# surface scope, mildly
+rule [pos=DET] -1-> [pos=DET] {dir=right} = 1;
+
+# ---------------------------------------------- modifiers of nouns (3)
+# an adjective takes what follows it: another adjective, or the noun
+rule [pos=A] -0-> [pos=A] {dir=right, dist=1} = 4;
+rule [pos=A] -0-> [pos=N] {dir=right} = 3;
+rule [pos=DET] -0-> [pos=A] {dir=right, dist=1} = 4;
+# a modified noun gives its argument to the modifier
+rule [pos=N] -0-> [kind=hyp, mod=yes] = 3;
+# a noun with an adjective can be modified again
+rule [pos=A] -1-> [kind=hyp, mod=yes] {dir=right} = 5;
+# the object of a preposition is on its right, what it modifies on its left
+rule [pos=P] -0-> [] {dir=right} = 2;
+rule [pos=P] -1-> [] {dir=left} = 4;
+# the subject of the copula is on its left, the predicate on its right
+rule [pos=COP] -0-> [] {dir=right} = 2;
+rule [pos=COP] -1-> [] {dir=left} = 2;
+rule [pos=A, use=pred] -0-> [kind=hyp, binder=is] = 3;
+rule [pos=P, use=pred] -1-> [kind=hyp, binder=is] = 3;
+rule [pos=CMP] -1-> [kind=hyp, binder=is] = 3;
+# bigger than: than is just after the comparative, and before its noun phrase
+rule [pos=CMP] -0-> [pos=THAN] {dir=right, dist=1} = 4;
+rule [pos=THAN] -0-> [] {dir=right} = 2;
+
+# ---------------------------------------------------- coordination (4)
+# conjuncts are on both sides of the conjunction
+rule [pos=C] -0-> [] {dir=left} = 2;
+rule [pos=C] -1-> [] {dir=right} = 2;
+# coordinated verbs share their subject
+rule [pos=V] -0-> [kind=hyp, binder=and, conj=vp] = 5;
+
+# ------------------------------------------------ relative clauses (8)
+# a determiner takes the relative pronoun, which takes the noun before it
+rule [pos=DET] -0-> [pos=REL] {dir=right} = 3;
+rule [pos=REL] -1-> [pos=N] {dir=left, dist=1} = 4;
+rule [pos=N] -0-> [kind=hyp, rel=yes, bslot=1] {dir=right, dist=1} = 3;
+# the clause follows; its gap is the subject of the verb next to the relative
+# pronoun, or else the object
+rule [pos=REL] -0-> [] {dir=right} = 2;
+rule [pos=V] -0-> [kind=hyp, rel=yes, bslot=0] {dir=left, dist=1} = 2;
+rule [pos=V] -1-> [kind=hyp, rel=yes, bslot=0] {dir=left} = 3;
+
+# ------------------------------------------------------ events (9)
+# a verb gives its event to the preposition
+rule [pos=V] -2-> [kind=hyp, ev=yes] = 3;
+# a quantified noun phrase is outside the event
+rule [pos=V] -*-> [pos=DET] = -3;
+# a verb takes prepositional phrases as its modifiers
+rule [pos=V] -*-> [pos=P, ev=yes] = 3;
+# in, for a noun, does not modify a verb phrase
+rule [pos=P, mod=yes] -1-> [pos=V] = -5

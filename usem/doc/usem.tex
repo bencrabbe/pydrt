@@ -1,0 +1,2057 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{bussproofs}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{float}
+\usepackage{array}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage[most]{tcolorbox}
+\newtcolorbox{infobox}[1]{colback=gray!5,colframe=gray!60!black,
+  fonttitle=\bfseries,title={#1},breakable}
+\usepackage[section]{placeins}
+\usepackage[authoryear,round]{natbib}
+\bibpunct{(}{)}{;}{a}{}{,}              % (Kamp and Reyle 1993)
+\setlength{\bibsep}{4pt}
+\usepackage[colorlinks,allcolors=blue!55!black]{hyperref}
+
+\newtheorem{definition}{Definition}
+\newtheorem{remark}{Remark}
+\newtheorem{proposition}{Proposition}
+
+% notation
+\newcommand{\tE}{\mathsf{e}}
+\newcommand{\tT}{\mathsf{t}}
+\newcommand{\sem}[1]{[\![#1]\!]}
+\newcommand{\req}[1]{\langle #1\rangle}
+\newcommand{\cst}[1]{\mathbf{#1}}
+\newcommand{\lbl}[1]{\textsc{#1}}
+% DRSs
+\newcommand{\tD}{\mathsf{d}}
+\newcommand{\drs}[2]{\begin{array}{|l|}\hline #1\\\hline #2\\\hline\end{array}}
+\newcommand{\dlin}[2]{[\,#1\mid #2\,]}
+% colours pairing a quantifier with the hypotheses it binds
+\colorlet{qE}{blue!75!black}
+\colorlet{qA}{red!75!black}
+\newcommand{\nE}[1]{{\color{qE}#1}}
+\newcommand{\nA}[1]{{\color{qA}#1}}
+\newcommand{\xE}[1]{{\color{qE}x_{#1}}}
+\newcommand{\xA}[1]{{\color{qA}x_{#1}}}
+
+\tikzset{
+  lex/.style={draw,rounded corners,inner sep=4pt,align=center,font=\small},
+  hyp/.style={draw,dashed,rounded corners,inner sep=4pt,align=center,font=\small},
+  arg/.style={-{Stealth[length=2.5mm]},thick},
+  cand/.style={-{Stealth[length=2mm]},gray!60,dashed},
+  lab/.style={font=\scriptsize,fill=white,inner sep=1pt},
+  lexE/.style={lex,draw=qE,text=qE,fill=qE!6},
+  lexA/.style={lex,draw=qA,text=qA,fill=qA!6},
+  hypE/.style={hyp,draw=qE,text=qE,fill=qE!6},
+  hypA/.style={hyp,draw=qA,text=qA,fill=qA!6},
+  store/.style={fill=gray!14,draw=gray!45,rounded corners=4pt,inner sep=4pt},
+  storelab/.style={font=\scriptsize\itshape,text=gray!60!black,inner sep=2pt},
+}
+
+\title{\textsf{usem}: order-free semantic parsing\\with typed $\lambda$-terms}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+  We describe a semantic parser that builds a typed $\lambda$-term for a
+  sentence by connecting the lexical terms of its words, ignoring word order.
+  The words and their possible connections form a \emph{candidate graph}
+  whose nodes are lexical entries and whose arcs go from functors to their
+  arguments; a \emph{reading} of the sentence is a spanning tree of this graph
+  that uses every word exactly once. Quantifiers need no special syntactic machinery: their
+  higher-order types are decomposed into first-order pieces, and scope
+  ambiguity arises from the different readings of the resulting graph.
+  Readings are enumerated with a chart in which index sets replace spans.
+  Word order and morphology come back as a separate component: an
+  arc-factored score on readings.
+
+  This document describes the formal choices underlying the parser. How to
+  write a grammar with \textsf{drterm}, the REPL of \textsf{usem}, and the linguistic motivations of the lexical entries, are the subject of a companion
+  document, \emph{Writing a grammar with \textsf{drterm}} (\texttt{tutorial.pdf}), called the
+  \emph{tutorial} below.
+\end{abstract}
+
+%======================================================================
+\section{Motivation: quantifiers in a semantic parser}
+\label{sec:motivation}
+
+We want a semantic parser that maps a sentence to a logical formula and
+that handles quantified noun phrases easily.
+
+\paragraph{When it works: intransitive verbs.} A proper name denotes an
+entity and an intransitive verb a property:
+\[
+  \sem{\text{John}} = \cst{john} : \tE,
+  \qquad
+  \sem{\text{sleeps}} = \lambda x.\,\cst{sleep}\,x : \tE\to\tT .
+\]
+In \emph{John sleeps} the verb is the functor: $\sem{\text{sleeps}}\,
+\sem{\text{John}} = \cst{sleep}\,\cst{john}$. In the Montague tradition, a
+quantified noun phrase denotes a generalized quantifier:
+\begin{align*}
+  \sem{\text{every}} &= \lambda P.\lambda Q.\forall x\,(P\,x\to Q\,x)
+  && : (\tE\to\tT)\to(\tE\to\tT)\to\tT\\
+  \sem{\text{every student}} &= \lambda Q.\forall x\,(\cst{student}\,x\to Q\,x)
+  && : (\tE\to\tT)\to\tT
+\end{align*}
+In \emph{every student sleeps} the roles are reversed: the noun phrase is
+the functor and the verb its argument,
+\[
+  \sem{\text{every student}}\;\sem{\text{sleeps}}
+  \;\to_\beta\; \forall x\,(\cst{student}\,x\to\cst{sleep}\,x).
+\]
+In both sentences the types fit; only the direction of application changes.
+
+\paragraph{The basic problem.} A transitive verb has type
+$\tE\to\tE\to\tT$:
+\[
+  \sem{\text{read}} = \lambda x.\lambda y.\,\cst{read}(x,y).
+\]
+In \emph{every student read a book}, the object \emph{a book} occupies a
+position of type $\tE$, but its denotation
+$\lambda Q.\exists y\,(\cst{book}\,y\wedge Q\,y)$ has type
+$(\tE\to\tT)\to\tT$. Neither term can be applied to the other: the verb
+expects an entity, and the quantifier expects a property, not a relation.
+The subject causes no such problem: as in the intransitive case, the verb
+phrase \emph{read a book}, once built, is a property.
+
+The sentence is moreover ambiguous between two scope readings:
+\begin{align}
+  &\forall x\,(\cst{student}\,x\to\exists y\,(\cst{book}\,y\wedge\cst{read}(x,y)))
+  && (\forall>\exists)\label{eq:surface}\\
+  &\exists y\,(\cst{book}\,y\wedge\forall x\,(\cst{student}\,x\to\cst{read}(x,y)))
+  && (\exists>\forall)\label{eq:inverse}
+\end{align}
+
+\paragraph{Standard solutions.} Three families of solutions are classical:
+\begin{enumerate}
+  \item \emph{Type shifting in the lexicon} (Montague, categorial grammar):
+    the object quantifier gets a raised type such as
+    $(S\backslash NP)\backslash((S\backslash NP)/NP)$. This is what the
+    \texttt{teaching} subproject implements. It yields only the surface scope
+    reading~\eqref{eq:surface} unless more lexical entries or combinators are
+    added.
+  \item \emph{Quantifier raising} (May; Heim \& Kratzer): the quantifier
+    moves at Logical Form and leaves a variable behind. This requires a
+    syntactic level of representation distinct from the surface.
+  \item \emph{Storage} (Cooper): the quantifier is replaced by a variable and
+    put aside in a store; it is retrieved later, in any order.
+\end{enumerate}
+Each solution adds machinery that is specific to quantifiers. Our aim is a
+parser in which quantifier scope comes out of the general mechanism of
+combining terms, with no extra device.
+
+%======================================================================
+\section{The free word order hypothesis}
+\label{sec:usem}
+
+We adopt the hypothesis that is standard in multilingual dependency parsing
+(for instance in Universal Dependencies): the structure of a sentence is
+defined independently of the linear order of its words. A dependency tree
+relates words, not spans; projectivity is at most a preference, and many
+languages show free or flexible word order.
+
+Concretely, we drop word order entirely from the combination of terms. A
+sentence is treated as a \emph{multiset} of lexical entries, and parsing
+must decide which term is the argument of which other term. Word order is
+not lost: together with morphology, it is reintroduced through a score on
+the possible connections (Section~\ref{sec:order}).
+
+%======================================================================
+\section{Candidate graphs and readings}
+\label{sec:graph}
+
+\subsection{Nodes and arcs}
+
+Each word contributes a \emph{node}: a lexical entry given by a closed typed
+$\lambda$-term. A node of type
+\[
+  A_0\to A_1\to\cdots\to A_{k-1}\to B
+\]
+with $B$ atomic is a \emph{functor} of arity $k$. It has $k$ \emph{argument
+slots}, numbered $0,\dots,k-1$, of types $A_0,\dots,A_{k-1}$, and a
+\emph{result} of type $B$. A node of atomic type (arity $0$) is an argument
+only.
+
+\begin{definition}[Candidate graph]
+  The candidate graph of a sentence has one arc $n\xrightarrow{j} m$ for
+  every node $n$, every slot $j$ of $n$, and every node $m\neq n$ whose
+  result type equals the type $A_j$ of that slot. Arcs point from functors
+  to their arguments.
+\end{definition}
+
+\subsection{Readings}
+
+\begin{definition}[Reading]
+  A \emph{reading} is a subgraph $G$ of the candidate graph such that:
+  \begin{enumerate}
+    \item \textbf{slots are filled}: every slot of every node has exactly
+      one outgoing arc;
+    \item \textbf{results are used once}: every node except one, the
+      \emph{root}, has exactly one incoming arc; the root has none;
+    \item \textbf{goal}: the result type of the root is the axiom
+      (here $\tT$);
+    \item \textbf{acyclicity}: $G$ has no cycle.
+  \end{enumerate}
+\end{definition}
+
+\begin{proposition}
+  A reading is a tree: every node is reached from the root by exactly one
+  path.
+\end{proposition}
+\begin{proof}
+  Start from any node and follow incoming arcs backwards. By condition~2
+  each node other than the root has exactly one parent, so the walk is
+  deterministic; by condition~4 it cannot revisit a node, so it ends, and it
+  can only end at a node without parent, the root. The walk is the unique
+  path from the root to the starting node.
+\end{proof}
+
+A reading is thus a \emph{dependency tree} over the words, in the sense of
+Section~\ref{sec:usem}, whose arcs go from functors to their arguments and
+whose out-degrees are fixed by the arities. Finding a reading amounts to
+\emph{removing} arcs from the candidate graph until a spanning tree that
+respects the arities remains. This stays true after the decomposition of
+quantifiers (Section~\ref{sec:ho}): all nodes are then first order, and
+readings are still trees, with an additional constraint on which nodes
+dominate which.
+
+\subsection{The term of a reading}
+
+A reading determines a term by induction on the tree, starting at the
+root:
+\[
+  \mathrm{term}(n) = \sem{n}\;\mathrm{term}(m_0)\;\cdots\;\mathrm{term}(m_{k-1})
+  \qquad\text{where } n\xrightarrow{j} m_j .
+\]
+Since every node is used exactly once, this term is a \emph{linear}
+combination of the lexical terms: no word is dropped and no word is
+copied. (The lexical terms themselves may be non-linear; linearity only
+constrains how words combine.) Distinct readings may yield the same
+formula after $\beta$-reduction, but a reading, not a formula, is the
+object the parser builds.
+
+%======================================================================
+\section{Example without quantifiers: \emph{John loves Mary}}
+\label{sec:john}
+
+The lexicon is:
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  word & type & term\\
+  \midrule
+  John  & $\tE$ & $\cst{john}$\\
+  loves & $\tE\to\tE\to\tT$ & $\lambda x.\lambda y.\,\cst{love}(x,y)$\\
+  Mary  & $\tE$ & $\cst{mary}$\\
+  \bottomrule
+\end{tabular}
+\end{center}
+\emph{loves} has two slots: slot~0 (the subject $x$) and slot~1 (the
+object $y$). Each slot can point to \emph{John} or to \emph{Mary}, which
+gives the candidate graph of Figure~\ref{fig:john-cand}.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[node distance=1.6cm and 2.6cm]
+  \node[lex] (loves) {loves\\$\tE\to\tE\to\tT$};
+  \node[lex,below left=of loves] (john) {John\\$\tE$};
+  \node[lex,below right=of loves] (mary) {Mary\\$\tE$};
+  \draw[cand] (loves) to[bend right=10] node[lab,left]{0} (john);
+  \draw[cand] (loves) to[bend right=35] node[lab,left]{1} (john);
+  \draw[cand] (loves) to[bend left=10] node[lab,right]{0} (mary);
+  \draw[cand] (loves) to[bend left=35] node[lab,right]{1} (mary);
+\end{tikzpicture}
+\caption{Candidate graph for \emph{John loves Mary}. Every slot of
+  \emph{loves} may point to either name.}
+\label{fig:john-cand}
+\end{figure}
+
+Two subgraphs are readings (each slot has one arc, each name receives one
+arc, the root is \emph{loves} of type $\tT$):
+\begin{center}
+\begin{tikzpicture}[node distance=1.4cm and 1.2cm]
+  \node at (-2.6,0) {$G_1$};
+  \node[lex] (l1) {loves};
+  \node[lex,below left=of l1] (j1) {John};
+  \node[lex,below right=of l1] (m1) {Mary};
+  \draw[arg] (l1) -- node[lab,left]{0} (j1);
+  \draw[arg] (l1) -- node[lab,right]{1} (m1);
+
+  \node at (4.0,0) {$G_2$};
+  \node[lex,right=5.5cm of l1] (l2) {loves};
+  \node[lex,below left=of l2] (j2) {John};
+  \node[lex,below right=of l2] (m2) {Mary};
+  \draw[arg] (l2) -- node[lab,left]{1} (j2);
+  \draw[arg] (l2) -- node[lab,right]{0} (m2);
+\end{tikzpicture}
+\end{center}
+Their terms are obtained by applying \emph{loves} to its arguments in slot
+order:
+\begin{align*}
+  G_1:\quad \mathrm{term}(\text{loves})
+    &= (\lambda x.\lambda y.\,\cst{love}(x,y))\;\cst{john}\;\cst{mary}
+    \;\to_\beta\; \cst{love}(\cst{john},\cst{mary})\\
+  G_2:\quad \mathrm{term}(\text{loves})
+    &= (\lambda x.\lambda y.\,\cst{love}(x,y))\;\cst{mary}\;\cst{john}
+    \;\to_\beta\; \cst{love}(\cst{mary},\cst{john})
+\end{align*}
+Without word order, the types do not decide who loves whom. The next
+section introduces a score that does.
+
+%======================================================================
+\section{Scoring readings}
+\label{sec:order}
+
+A sentence generally has several readings, and the parser must choose
+among them. Choosing a reading amounts to making two decisions for every
+functor:
+\begin{enumerate}
+  \item \textbf{which arguments} it takes: the set of nodes its slots point
+    to;
+  \item \textbf{in which order} it takes them: which of these nodes fills
+    which slot.
+\end{enumerate}
+Both decisions are recorded by the arcs: in $n\xrightarrow{j} m$, the node
+$m$ is the argument and $j$ is its position among the arguments of $n$.
+Types constrain both decisions only partially. In \emph{John loves Mary},
+the two readings of Section~\ref{sec:john} give \emph{loves} the same
+arguments in a different order. In \emph{every student read a book}
+(Section~\ref{sec:ho}), the readings differ in which arguments the
+quantifiers take, and this choice is quantifier scope.
+
+Since word order has been dropped, the parser itself cannot make these
+choices. We keep it order-free and put all the information that bears on
+them, positions in the sentence, morphology, lexical preferences, in a
+\emph{score} on readings: the parser proposes readings, and the score ranks
+them.
+
+\subsection{Arc-factored scores}
+\label{sec:weights}
+
+As in graph-based dependency parsing, the score of a reading is the sum of
+the scores of its arcs:
+\[
+  \mathrm{score}(G) = \sum_{(n\xrightarrow{j} m)\in G} w(n, j, m).
+\]
+The preferred reading is $\arg\max_G \mathrm{score}(G)$. Because the score
+factors over arcs and every arc corresponds to one step of the chart
+(Section~\ref{sec:parsing}), the best reading can be found during parsing,
+by keeping, for each chart item, the best-scoring way of building it
+(Section~\ref{sec:extract}). The arc weights may be set by hand or learned
+from a treebank, for example with a log-linear model
+$P(G\mid s)\propto\exp\mathrm{score}(G)$. Arcs that decide quantifier scope
+(Section~\ref{sec:ho}) are scored like any other arc, so a weight can also
+encode a scope preference.
+
+We now build $w$ step by step: first from argument positions only, then
+with decorations on the nodes.
+
+\subsection{Argument positions}
+\label{sec:argpos}
+
+Every word has a position $\mathrm{pos}(n)\in\{0,1,2,\dots\}$ in the
+sentence, and every arc has an argument position: its slot number
+$j\in\{0,1,\dots\}$. The simplest score relates the two: it scores the side
+on which the $j$-th argument of a functor is found,
+\[
+  w(n,j,m) = \theta_{\mathrm{pos}}[\,j,\ \mathrm{side}(n,m)\,],
+  \qquad
+  \mathrm{side}(n,m) = \begin{cases}
+    \textsc{left} & \text{if } \mathrm{pos}(m)<\mathrm{pos}(n)\\
+    \textsc{right} & \text{otherwise.}
+  \end{cases}
+\]
+For English transitive verbs, where slot~0 is the subject and slot~1 the
+object:
+\begin{center}
+\begin{tabular}{lcc}
+  \toprule
+  $\theta_{\mathrm{pos}}$ & \textsc{left} & \textsc{right}\\
+  \midrule
+  slot~0 & $+1$ & $-1$\\
+  slot~1 & $-1$ & $+1$\\
+  \bottomrule
+\end{tabular}
+\end{center}
+In \emph{John loves Mary} (positions 0, 1, 2):
+\begin{align*}
+  \mathrm{score}(G_1) &= \theta_{\mathrm{pos}}[0,\textsc{left}]
+    + \theta_{\mathrm{pos}}[1,\textsc{right}] = +2
+  && \cst{love}(\cst{john},\cst{mary})\\
+  \mathrm{score}(G_2) &= \theta_{\mathrm{pos}}[0,\textsc{right}]
+    + \theta_{\mathrm{pos}}[1,\textsc{left}] = -2
+  && \cst{love}(\cst{mary},\cst{john})
+\end{align*}
+so $G_1$ is preferred, without $G_2$ being excluded. Word order thus
+returns as a soft preference rather than as a constraint of the grammar.
+The table may be refined by functor class (verbs, determiners,
+prepositions) and by distance, and it is learned per language: in a
+language with free word order it is nearly flat, and other information is
+needed.
+
+\subsection{Node decorations: case and thematic roles}
+\label{sec:decorations}
+
+Nodes may carry \emph{decorations} given by morphology or by the lexicon,
+such as case (\textsc{nom}, \textsc{acc}) or animacy. Correspondingly, the
+slots of a functor carry expectations: the lexical entry of a transitive
+verb states that slot~0 expects a nominative and is the \emph{agent},
+and that slot~1 expects an accusative and is the \emph{patient}. The arc score
+adds one term per kind of decoration:
+\[
+  w(n,j,m) = \theta_{\mathrm{pos}}[\,j,\mathrm{side}(n,m)\,]
+  + \theta_{\mathrm{case}}[\,\mathrm{case}_j(n) = \mathrm{case}(m)\,]
+  + \theta_{\mathrm{role}}[\,\mathrm{role}_j(n),\ \mathrm{anim}(m)\,].
+\]
+
+\paragraph{Case marking.} Take the Latin sentence \emph{Marcum Paulus amat}
+(``Paul loves Marcus'', object--subject--verb). Both names precede the
+verb, and their case decides:
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  word & position & decoration\\
+  \midrule
+  Marcum & 0 & case \textsc{acc}\\
+  Paulus & 1 & case \textsc{nom}\\
+  amat ($\lambda x.\lambda y.\,\cst{love}(x,y)$) & 2 &
+    slot~0: \textsc{nom}, agent; slot~1: \textsc{acc}, patient\\
+  \bottomrule
+\end{tabular}
+\end{center}
+With a weak positional table ($\pm0.5$ instead of $\pm1$) and
+$\theta_{\mathrm{case}}[\text{match}]=+2$,
+$\theta_{\mathrm{case}}[\text{mismatch}]=-2$:
+\begin{align*}
+  \text{amat}\xrightarrow{0}\text{Paulus},\
+  \text{amat}\xrightarrow{1}\text{Marcum}:&\quad
+  (+0.5+2) + (-0.5+2) = +4
+  && \cst{love}(\cst{paulus},\cst{marcus})\\
+  \text{amat}\xrightarrow{0}\text{Marcum},\
+  \text{amat}\xrightarrow{1}\text{Paulus}:&\quad
+  (+0.5-2) + (-0.5-2) = -4
+  && \cst{love}(\cst{marcus},\cst{paulus})
+\end{align*}
+Case outweighs position, as it should in a case-marking language.
+
+\paragraph{Thematic roles.} Animacy and thematic roles act as selectional
+preferences. In the English topicalization \emph{Ulysses, John reads}, both
+names precede the verb and the positional table of
+Section~\ref{sec:argpos} gives both readings the score $-1+1=0$. A role
+weight $\theta_{\mathrm{role}}[\text{agent},\text{inanimate}] = -3$ (and $0$
+otherwise) penalizes the reading in which the book \emph{Ulysses} is the
+agent, and $\cst{read}(\cst{john},\cst{ulysses})$ wins with score $0$
+against $-3$.
+
+%======================================================================
+\section{The higher-order case: decomposing quantifiers}
+\label{sec:ho}
+
+We first treat quantified noun phrases as single units and use the plain
+types $\tE$ and $\tT$; determiners and nouns are separated in
+Section~\ref{sec:det}.
+
+\subsection{The problem and the need for hypotheses}
+\label{sec:holex}
+\label{sec:hoarg}
+
+For \emph{every student read a book} the lexicon gives three items:
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  item & term & type\\
+  \midrule
+  every student & $\lambda Q.\forall x\,(\cst{student}\,x\to Q\,x)$ & $(\tE\to\tT)\to\tT$\\
+  read & $\lambda x.\lambda y.\,\cst{read}(x,y)$ & $\tE\to\tE\to\tT$\\
+  a book & $\lambda Q.\exists y\,(\cst{book}\,y\wedge Q\,y)$ & $(\tE\to\tT)\to\tT$\\
+  \bottomrule
+\end{tabular}
+\end{center}
+The table shows the problem. With application as the only rule, a slot
+of type $A$ is filled by an item of type exactly $A$. The two noun phrases
+are higher order: their slot asks for an $\tE\to\tT$, and the verb asks
+for an $\tE$. No item has either type, so nothing combines.
+
+What is missing is a way to obtain an $\tE\to\tT$ from the verb, whose
+type is $\tE\to\tE\to\tT$. In logic, this is done by hypothetical
+reasoning ($\to$-introduction): assume an $\tE$, derive a $\tT$, then
+discharge the assumption to get $\tE\to\tT$. For our sentence:
+\begin{enumerate}
+  \item assume $x:\tE$ and $y:\tE$;
+  \item apply \emph{read} to both: $\cst{read}(x,y):\tT$;
+  \item discharge $y$: $\lambda y.\,\cst{read}(x,y):\tE\to\tT$, and apply
+    \emph{a book} to it: $\exists y\,(\cst{book}\,y\wedge\cst{read}(x,y)):\tT$;
+  \item discharge $x$: an $\tE\to\tT$ again, and apply \emph{every
+    student}: this gives~\eqref{eq:surface}.
+\end{enumerate}
+Discharging $x$ first and $y$ second gives the inverse
+reading~\eqref{eq:inverse}. The scope ambiguity is the order in which the
+two assumptions are discharged.
+
+\subsection{Hepple's solution: first-order compilation}
+\label{sec:decomp}
+\label{sec:det}
+
+Each higher-order slot $(A\to B)$ asks for exactly one assumption of type
+$A$, so the assumptions can be read off the lexical types. Hepple's
+first-order compilation~\citeyearpar{hepple96} creates them in the lexicon, before parsing
+starts. After it, every type is first order and
+the only rule needed is application.
+
+\begin{definition}[Decomposition]
+  A node $X : (A\to B)\to C$ with term $T$ is replaced by:
+  \begin{itemize}
+    \item a \textbf{hypothesis} node $h_i : A$, a fresh entry of the
+      hypothesis store, with term a fresh variable $x_i$;
+    \item a \textbf{residual} node $X' : B\req{h_i}\to C$ with term
+      $\lambda v.\,T\,v$.
+  \end{itemize}
+  The annotation $\req{h_i}$ on the slot is a requirement: in a reading, the
+  subgraph below this slot must contain the hypothesis $h_i$. If $C$ is
+  still higher order, the residual is decomposed again.
+\end{definition}
+
+The two parts of hypothetical reasoning are split between the new nodes:
+\begin{itemize}
+  \item The \textbf{hypothesis} is the assumption. It is a node without a
+    word, of first-order type $A$, and it fills an ordinary slot, here a
+    slot of the verb. In the sentence, it is the argument position that the
+    quantifier binds: the trace of quantifier raising, or the stored
+    variable of Cooper storage.
+  \item The \textbf{residual} performs the discharge. It asks for a plain
+    $B$, and the annotation $\req{h_i}$ records which assumption it
+    discharges. When its slot is filled by material with term $u$, the
+    residual is applied to $\lambda x_i.\,u$ rather than to $u$. In the
+    chart this happens only when terms are extracted
+    (Section~\ref{sec:extract}); during parsing, the annotation is only a
+    condition on index sets.
+\end{itemize}
+
+The decomposition does not lose or add readings. Hepple shows that the
+proofs, in implicational linear logic, of the original types correspond to
+the first-order derivations of the compiled types that respect the index
+conditions. The definition of a reading gains one condition:
+\begin{enumerate}
+  \setcounter{enumi}{4}
+  \item \textbf{scope}: for every slot $B\req{h_i}$, the subgraph reachable
+    through that slot contains $h_i$.
+\end{enumerate}
+
+\paragraph{The hypothesis store.}
+\label{sec:store}
+Hypotheses have no word, and we do not want them to disturb the word order
+used by the scores. They are kept apart, in a \emph{hypothesis store}
+$h_1,\dots,h_m$, while the words keep their positions $1,\dots,n$;
+hypothesis $h_i$ carries the variable $x_i$. Index sets range over both, and
+a score that needs the position of $h_i$ uses that of its binder.
+
+
+\paragraph{Example: \emph{a man sleeps}.} The lexicon gives
+\[
+  \text{a} : (\tE\to\tT)\to(\tE\to\tT)\to\tT
+  \qquad
+  \text{man} : \tE\to\tT
+  \qquad
+  \text{sleeps} : \tE\to\tT .
+\]
+Only the determiner is higher order. It has two higher-order slots, the
+restrictor and the scope, and the decomposition applies twice, once per
+slot. The first slot $\tE\to\tT$ asks for an assumption of type $\tE$: it
+becomes hypothesis $\nA{h_1}$ and the slot becomes $\tT\req{\nA{h_1}}$. The
+rest of the type, $(\tE\to\tT)\to\tT$, is still higher order, and the same
+step on its slot gives hypothesis $\nA{h_2}$ and $\tT\req{\nA{h_2}}$:
+\begin{align*}
+  (\tE\to\tT)\to(\tE\to\tT)\to\tT
+  &\;\Longrightarrow\; \tT\req{\nA{h_1}}\to(\tE\to\tT)\to\tT, && \nA{h_1}:\tE\\
+  &\;\Longrightarrow\; \tT\req{\nA{h_1}}\to\tT\req{\nA{h_2}}\to\tT, && \nA{h_1}:\tE,\ \nA{h_2}:\tE .
+\end{align*}
+So the sentence gives three words and two hypotheses.  The hypotheses
+go to the store as $h_1$ and $h_2$. Here and below, each quantifier and the
+hypotheses it binds share a colour.
+\begin{center}
+\begin{minipage}[c]{0.5\textwidth}
+\centering
+\begin{tabular}{lll}
+  \toprule
+  node & type & origin\\
+  \midrule
+  $\nA{1}$ & $\tT\req{\nA{h_1}}\to\tT\req{\nA{h_2}}\to\tT$ & a (residual)\\
+  $2$ & $\tE\to\tT$ & man\\
+  $3$ & $\tE\to\tT$ & sleeps\\
+  \midrule
+  $\nA{h_1}$ & $\tE$ & a (hypothesis)\\
+  $\nA{h_2}$ & $\tE$ & a (hypothesis)\\
+  \bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.4\textwidth}
+\centering
+\begin{tikzpicture}[node distance=9mm and 6mm]
+  \node[lexA] (a) {$\nA{1}$: a};
+  \node[lex, below left=of a] (n) {$2$: man};
+  \node[hypA, below=of n] (h4) {$\nA{h_1}$: $\tE$};
+  \node[lex, below right=of a] (v) {$3$: sleeps};
+  \node[hypA, below=of v] (h5) {$\nA{h_2}$: $\tE$};
+  \draw[arg] (a) -- node[lab]{0} (n);
+  \draw[arg] (n) -- node[lab]{0} (h4);
+  \draw[arg] (a) -- node[lab]{1} (v);
+  \draw[arg] (v) -- node[lab]{0} (h5);
+  \begin{scope}[on background layer]
+    \node[store,fit=(h4)(h5)] (st) {};
+  \end{scope}
+  \node[storelab,anchor=north east] at (st.south east) {hypothesis store};
+\end{tikzpicture}
+\end{minipage}
+\end{center}
+The types now combine by application alone. Each judgement $\phi:A$ pairs
+an index set with a type; an application step is allowed when the index
+sets are disjoint and, for a slot $B\req{h_i}$, when $h_i$ belongs to the index
+set of the argument (written on the right of the step):
+\begin{center}
+\small
+\AxiomC{$\{\nA{1}\}:\tT\req{\nA{h_1}}\to\tT\req{\nA{h_2}}\to\tT$}
+\AxiomC{$\{2\}:\tE\to\tT$}
+\AxiomC{$\{\nA{h_1}\}:\tE$}
+\BinaryInfC{$\{2,\nA{h_1}\}:\tT$}
+\RightLabel{\scriptsize $\nA{h_1}\in\{2,\nA{h_1}\}$}
+\BinaryInfC{$\{\nA{1},2,\nA{h_1}\}:\tT\req{\nA{h_2}}\to\tT$}
+\AxiomC{$\{3\}:\tE\to\tT$}
+\AxiomC{$\{\nA{h_2}\}:\tE$}
+\BinaryInfC{$\{3,\nA{h_2}\}:\tT$}
+\RightLabel{\scriptsize $\nA{h_2}\in\{3,\nA{h_2}\}$}
+\BinaryInfC{$\{\nA{1},2,3,\nA{h_1},\nA{h_2}\}:\tT$}
+\DisplayProof
+\end{center}
+The conclusion covers all five nodes with type $\tT$: it is the goal.
+The types alone also allow $2$ to take $\nA{h_2}$ and $3$ to take $\nA{h_1}$,
+which swaps restrictor and scope. Choosing between the two is left to the
+scores (the noun is next to its determiner), and from now on we follow only
+the developments that lead to the expected readings.
+
+
+
+
+\subsection{Example: \emph{every student read a book}}
+\label{sec:every}
+
+The five words keep their positions $1$--$5$, and the four hypotheses go
+to the store as $h_1,\dots,h_4$, in the order of their determiners.\footnote{In the terms below, $\cst{every} = \lambda P.\lambda Q.\forall x\,(P\,x\to Q\,x)$ and $\cst{a} = \lambda P.\lambda Q.\exists x\,(P\,x\wedge Q\,x)$.} The
+nodes are numbered as in the parsing section (Section~\ref{sec:pevery}).
+\begin{center}
+\begin{tabular}{llll}
+  \toprule
+  node & type & term & origin\\
+  \midrule
+  $\nE{1}$ & $\tT\req{\nE{h_1}}\to\tT\req{\nE{h_2}}\to\tT$ & $\lambda v.\lambda w.\,\cst{every}\,v\,w$ & every (residual)\\
+  $2$ & $\tE\to\tT$ & $\lambda x.\,\cst{student}\,x$ & student\\
+  $3$ & $\tE\to\tE\to\tT$ & $\lambda x.\lambda y.\,\cst{read}(x,y)$ & read\\
+  $\nA{4}$ & $\tT\req{\nA{h_3}}\to\tT\req{\nA{h_4}}\to\tT$ & $\lambda v.\lambda w.\,\cst{a}\,v\,w$ & a (residual)\\
+  $5$ & $\tE\to\tT$ & $\lambda x.\,\cst{book}\,x$ & book\\
+  \midrule
+  $\nE{h_1}$ & $\tE$ & $\xE{1}$ & every (restrictor hypothesis)\\
+  $\nE{h_2}$ & $\tE$ & $\xE{2}$ & every (scope hypothesis)\\
+  $\nA{h_3}$ & $\tE$ & $\xA{3}$ & a (restrictor hypothesis)\\
+  $\nA{h_4}$ & $\tE$ & $\xA{4}$ & a (scope hypothesis)\\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+All types are now first order, and the candidate graph can be drawn
+(Figure~\ref{fig:qcand}). The types let each noun and each slot of the verb
+take any of the four hypotheses; as announced, we keep only the choice a
+scorer would prefer: \emph{student} takes $\nE{h_1}$, \emph{book} takes
+$\nA{h_3}$, and the verb takes $\nE{h_2}$ as subject and $\nA{h_4}$ as object.
+The four residual slots, of type $\tT$, can point to any other node whose
+result type is $\tT$: the two nouns, the verb and the other residual.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[every node/.append style={font=\small}]
+  \node[lexE] (E) at (2.5,0) {$1$: every\\$\tT\req{h_1}\to\tT\req{h_2}\to\tT$};
+  \node[lexA] (A) at (8.5,0) {$4$: a\\$\tT\req{h_3}\to\tT\req{h_4}\to\tT$};
+  \node[lex] (S) at (0,-2.4) {$2$: student\\$\tE\to\tT$};
+  \node[lex] (R) at (5.5,-2.4) {$3$: read\\$\tE\to\tE\to\tT$};
+  \node[lex] (B) at (11,-2.4) {$5$: book\\$\tE\to\tT$};
+  \node[hypE] (x1) at (0,-4.4) {$h_1$: $x_1{:}\tE$};
+  \node[hypE] (x2) at (4.4,-4.4) {$h_2$: $x_2{:}\tE$};
+  \node[hypA] (y4) at (6.6,-4.4) {$h_4$: $x_4{:}\tE$};
+  \node[hypA] (y3) at (11,-4.4) {$h_3$: $x_3{:}\tE$};
+  % residual slots
+  \draw[cand,qE!60] (E) -- node[lab,pos=0.3]{0,1} (S);
+  \draw[cand,qE!60] (E) -- node[lab,pos=0.3]{0,1} (R);
+  \draw[cand,qE!60] (E) -- node[lab,pos=0.8]{0,1} (B);
+  \draw[cand,qE!60] (E) to[bend left=8] node[lab]{0,1} (A);
+  \draw[cand,qA!60] (A) -- node[lab,pos=0.8]{0,1} (S);
+  \draw[cand,qA!60] (A) -- node[lab,pos=0.3]{0,1} (R);
+  \draw[cand,qA!60] (A) -- node[lab,pos=0.3]{0,1} (B);
+  \draw[cand,qA!60] (A) to[bend right=30] node[lab]{0,1} (E);
+  % forced arcs
+  \draw[cand] (S) -- node[lab]{0} (x1);
+  \draw[cand] (B) -- node[lab]{0} (y3);
+  \draw[cand] (R) -- node[lab]{0} (x2);
+  \draw[cand] (R) -- node[lab]{1} (y4);
+  \begin{scope}[on background layer]
+    \node[store,fit=(x1)(x2)(y4)(y3)] (st) {};
+  \end{scope}
+  \node[storelab,anchor=north east] at (st.south east) {hypothesis store};
+\end{tikzpicture}
+\caption{Candidate graph for \emph{every student read a book}. Blue: the
+  residual of \emph{every} and its hypotheses; red: the residual of
+  \emph{a} and its hypotheses. An arc labelled 0,1 stands for two arcs,
+  one from each slot of its source. The shaded band is the hypothesis
+  store. Only the arcs into hypotheses
+  that a scorer would keep are shown; there are $2\times2\times4=16$
+  arcs from residual slots.}
+\label{fig:qcand}
+\end{figure}
+
+A reading keeps one arc per slot. Of the $4^4=256$ ways of choosing the
+targets of the residual slots, the conditions on readings leave two:
+\begin{itemize}
+  \item \textbf{Restrictors are forced by scope.} Slot~0 of $\nE{1}$ must
+    dominate $\nE{h_1}$, hence $2$. It cannot point to $5$ or $3$, which never
+    dominate $2$, nor to $\nA{4}$, which could dominate $2$ only through
+    $\nE{1}$ itself (a cycle). So $\nE{1}\xrightarrow{0}2$, and likewise
+    $\nA{4}\xrightarrow{0}5$.
+  \item \textbf{Scope slots.} Slot~1 of $\nE{1}$ must dominate $\nE{h_2}$, so
+    it points to $3$ or to $\nA{4}$; slot~1 of $\nA{4}$ must dominate
+    $\nA{h_4}$, so it points to $3$ or to $\nE{1}$. Both pointing to $3$ gives
+    $3$ two incoming arcs (condition~2), and $\nE{1}$ and $\nA{4}$ pointing
+    to each other is a cycle (condition~4).
+\end{itemize}
+The two remaining subgraphs are the readings of Figure~\ref{fig:scope}, one
+for each scope reading.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[every node/.append style={font=\small}]
+  % ---- surface scope: every on top
+  \node[lexE] (E1) at (2.5,0) {$1$: every};
+  \node[lex] (S1) at (0.6,-1.3) {$2$: student};
+  \node[hypE] (x11) at (0.6,-3.9) {$x_1{:}\tE$};
+  \node[lexA] (A1) at (4.2,-1.3) {$4$: a};
+  \node[lex] (B1) at (3.0,-2.6) {$5$: book};
+  \node[hypA] (y31) at (3.0,-3.9) {$x_3{:}\tE$};
+  \node[lex] (R1) at (5.4,-2.6) {$3$: read};
+  \node[hypE] (x21) at (4.7,-3.9) {$x_2{:}\tE$};
+  \node[hypA] (y41) at (6.1,-3.9) {$x_4{:}\tE$};
+  \draw[arg,qE] (E1) -- node[lab,left]{0} (S1);
+  \draw[arg,qE] (E1) -- node[lab,right]{1} (A1);
+  \draw[arg] (S1) -- (x11);
+  \draw[arg,qA] (A1) -- node[lab,left]{0} (B1);
+  \draw[arg,qA] (A1) -- node[lab,right]{1} (R1);
+  \draw[arg] (B1) -- (y31);
+  \draw[arg] (R1) -- node[lab,left]{0} (x21);
+  \draw[arg] (R1) -- node[lab,right]{1} (y41);
+  \begin{scope}[on background layer]
+    \node[store,fit=(x11)(y31)(x21)(y41)] (st1) {};
+  \end{scope}
+  \node[storelab,anchor=north east] at (st1.south east) {hypothesis store};
+  \node at (3.0,-5.0) {$\forall>\exists$};
+
+  % ---- inverse scope: a on top
+  \node[lexA] (A2) at (10.5,0) {$4$: a};
+  \node[lex] (B2) at (8.6,-1.3) {$5$: book};
+  \node[hypA] (y32) at (8.6,-3.9) {$x_3{:}\tE$};
+  \node[lexE] (E2) at (12.2,-1.3) {$1$: every};
+  \node[lex] (S2) at (11.0,-2.6) {$2$: student};
+  \node[hypE] (x12) at (11.0,-3.9) {$x_1{:}\tE$};
+  \node[lex] (R2) at (13.4,-2.6) {$3$: read};
+  \node[hypE] (x22) at (12.7,-3.9) {$x_2{:}\tE$};
+  \node[hypA] (y42) at (14.1,-3.9) {$x_4{:}\tE$};
+  \draw[arg,qA] (A2) -- node[lab,left]{0} (B2);
+  \draw[arg,qA] (A2) -- node[lab,right]{1} (E2);
+  \draw[arg] (B2) -- (y32);
+  \draw[arg,qE] (E2) -- node[lab,left]{0} (S2);
+  \draw[arg,qE] (E2) -- node[lab,right]{1} (R2);
+  \draw[arg] (S2) -- (x12);
+  \draw[arg] (R2) -- node[lab,left]{0} (x22);
+  \draw[arg] (R2) -- node[lab,right]{1} (y42);
+  \begin{scope}[on background layer]
+    \node[store,fit=(y32)(x12)(x22)(y42)] (st2) {};
+  \end{scope}
+  \node[storelab,anchor=north east] at (st2.south east) {hypothesis store};
+  \node at (11.35,-5.0) {$\exists>\forall$};
+\end{tikzpicture}
+\caption{The two readings of \emph{every student read a book}. Solid boxes
+  are words, dashed boxes in the shaded band are the hypothesis store; colours pair each
+  residual with its hypotheses. Each residual slot $\req{h_i}$ dominates its
+  own hypothesis: slot~0 of $1$ dominates $x_1$, slot~1 dominates $x_2$,
+  and likewise for $4$ with $x_3$ and $x_4$.}
+\label{fig:scope}
+\end{figure}
+
+\paragraph{The terms of the readings.} For the left reading:
+\begin{align*}
+  \mathrm{term}(2) &= \cst{student}\,\xE{1}
+  \qquad
+  \mathrm{term}(5) = \cst{book}\,\xA{3}
+  \qquad
+  \mathrm{term}(3) = \cst{read}(\xE{2},\xA{4})\\
+  \mathrm{term}(\nA{4}) &= \cst{a}\,(\lambda\xA{3}.\,\cst{book}\,\xA{3})\,
+                      (\lambda\xA{4}.\,\cst{read}(\xE{2},\xA{4}))\\
+  \mathrm{term}(\nE{1}) &= \cst{every}\,(\lambda\xE{1}.\,\cst{student}\,\xE{1})\,
+                      (\lambda\xE{2}.\,\cst{a}\,(\lambda\xA{3}.\,\cst{book}\,\xA{3})\,
+                      (\lambda\xA{4}.\,\cst{read}(\xE{2},\xA{4})))
+\end{align*}
+which $\beta$-reduces to~\eqref{eq:surface}. The right reading gives
+\[
+  \cst{a}\,(\lambda\xA{3}.\,\cst{book}\,\xA{3})\,
+  (\lambda\xA{4}.\,\cst{every}\,(\lambda\xE{1}.\,\cst{student}\,\xE{1})\,
+  (\lambda\xE{2}.\,\cst{read}(\xE{2},\xA{4}))),
+\]
+i.e.~\eqref{eq:inverse}. Each blue variable is bound by \emph{every}, each
+red one by \emph{a}.
+
+\paragraph{Excluded subgraphs.} The scope condition rules out the subgraphs
+in which a variable would end up outside its binder. For instance, slot~0
+of $\nE{1}$ cannot point to $3$ (whose subgraph does not contain $\xE{1}$),
+and if $3$ were the root while the residuals pointed to each other, the term
+$\cst{read}(\xE{2},\xA{4})$ would contain two unbound variables, and the
+graph would be cyclic.
+
+\paragraph{Scope as graph shape.} No movement is needed: the hypothesis
+store plays the role of the store of Cooper storage, and the scope condition
+plays the role of retrieval. The two scope readings are simply the two ways
+of stacking the residuals above the verb.
+
+%======================================================================
+\section{Parsing}
+\label{sec:parsing}
+
+The parser works on the nodes of the candidate graph
+(Section~\ref{sec:graph}). Word nodes are numbered $1,\dots,n$ following
+the linear order of the sentence, and the hypotheses of the store are
+numbered $h_1,\dots,h_m$ (Section~\ref{sec:store}). We use the plain types
+$\tE$ and $\tT$.
+
+Parsing is split in two. A chart decides which readings exist, using only
+heads, index sets and types. A packed forest records how each chart item was
+built. Readings, and their $\lambda$-terms, are read off the forest at the
+end.
+
+\subsection{Chart data structure}
+\label{sec:chart}
+
+Readings are enumerated with a chart in the style of CKY in which
+\emph{index sets replace spans}. Every node of the decomposed lexicon (word
+or hypothesis) gets an index.
+
+\paragraph{Chart items.} A chart \emph{item} is a triple $(r, \varphi, A)$
+where:
+\begin{itemize}
+  \item $r$ is the \emph{head}: the node at the root of the partial reading
+    tree built so far, that is the node whose slots the item is filling;
+  \item $\varphi$ is the \emph{index set}: the nodes used so far, with
+    $r\in\varphi$;
+  \item $A$ is the \emph{type}: what remains to be filled.
+\end{itemize}
+A \emph{goal} is an item whose index set contains every index and whose type
+is the axiom: no node is left unused. There may be several goal items, one
+per head. The head is only used by the scores, as in lexicalized CKY. Items
+carry no $\lambda$-terms, so that derivations with different terms can
+share an item.
+
+\paragraph{Inference rules.} There are two rules. The \emph{lexical} rule
+introduces one initial item per node $i$, from its lexical entry
+$w : A_i$ (a word, or the variable $x_k$ of a hypothesis $h_k$):
+\[
+  \frac{w : A_i}{(i,\ \{i\},\ A_i)} .
+\]
+The \emph{application} rule combines a functor item with an argument item:
+\[
+  \frac{(r,\ \varphi,\ A\req{\alpha}\to B) \qquad (r',\ \psi,\ A)}
+       {(r,\ \varphi\cup\psi,\ B)}
+  \quad\text{if } \varphi\cap\psi=\emptyset \text{ and } \alpha\subseteq\psi .
+\]
+The head of the result is the head of the functor, and the step adds the arc
+$r\xrightarrow{j}r'$, where $j$ is the next unfilled slot of $r$ (it is
+known from the lexical type $A_r$ and the remaining type
+$A\req{\alpha}\to B$). The two side conditions are:
+\begin{itemize}
+  \item $\varphi\cap\psi=\emptyset$, \emph{linearity}: no node is used twice;
+  \item $\alpha\subseteq\psi$, \emph{scope}: a residual only takes scope
+    over material that contains its hypothesis. For a first-order slot
+    $\alpha=\emptyset$, and the condition is always satisfied.
+\end{itemize}
+Where CKY combines \emph{adjacent} spans, this rule combines \emph{disjoint}
+sets.
+
+\subsection{The forest}
+\label{sec:forest}
+
+The forest is the parse history, stored as a \emph{hypergraph}. Its
+nodes are the chart items, and each of its hyperedges is one step of an
+inference rule: it links the result item of the step to the premises the
+step used. The chart gives every item a name (a number).
+
+Every step of the application rule of Section~\ref{sec:chart} is written
+down as a hyperedge:
+\[
+  \frac{f \qquad a}{\chi}
+  \qquad\text{records}\qquad
+  \chi \rightarrow f\cdot a ,
+\]
+where $f=(r,\ \varphi,\ A\req{\alpha}\to B)$ is the \emph{functor} item,
+$a=(r',\ \psi,\ A)$ the \emph{argument} item, and
+$\chi=(r,\ \varphi\cup\psi,\ B)$ the \emph{result} item, provided $\varphi\cap\psi=\emptyset$ and
+$\alpha\subseteq\psi$. The hyperedge carries the arc $r\xrightarrow{j}r'$ of
+the step. Each step of the lexical rule is written down in the same way:
+\[
+  \frac{w}{\iota}
+  \qquad\text{records}\qquad
+  \iota \rightarrow w ,
+\]
+where $\iota=(i,\ \{i\},\ A_i)$ is the initial item of node $i$. The
+hyperedge $\iota\rightarrow w$ is a \emph{lexical hyperedge}: its tail is the
+entry $w$ rather than an item. In the tables, the initial item of a node
+bears the number of that node.
+
+If two applications produce the same head, index set and type, they
+produce the \emph{same} item $\chi$, which then has two hyperedges
+$\chi\rightarrow f\cdot a$ and $\chi\rightarrow f'\cdot a'$. The items and
+their hyperedges thus form a packed forest, as in CKY: an item is a choice
+between its hyperedges, and a hyperedge combines two items. A
+\emph{derivation} of an item chooses one hyperedge for it, then one for
+each of the two items of that hyperedge, and so on down to lexical
+hyperedges.
+
+In the tables below, lexical hyperedges come with the $\lambda$-term of
+their entry. The term is given only as documentation: the chart and the
+forest never look at it.
+
+\subsection{Agenda algorithm}
+
+The chart and the forest are built by the agenda algorithm of
+Algorithm~\ref{alg:agenda}. The agenda holds items that are built but not
+yet combined; the chart holds items already combined with each other.
+
+\begin{algorithm}[H]
+\caption{Agenda-based construction of the chart and the forest.}
+\label{alg:agenda}
+\begin{algorithmic}[1]
+\State $\mathit{agenda}\gets$ the initial items $\iota$, each with its lexical hyperedge $\iota\rightarrow w$
+\While{$\mathit{agenda}\neq\emptyset$}
+  \State pop $e$
+  \If{$e\notin\mathit{chart}$}
+    \State add $e$ to $\mathit{chart}$
+    \ForAll{$c\in\mathit{chart}$ and every application $\chi\rightarrow f\cdot a$ with $\{f,a\}=\{e,c\}$}
+      \State add $\chi\rightarrow f\cdot a$ to the forest
+      \State push $\chi$
+    \EndFor
+  \EndIf
+\EndWhile
+\State \Return the goal items and the forest
+\end{algorithmic}
+\end{algorithm}
+
+The number of items is bounded by the number of triples (head, index set,
+type), which is exponential in the length of the sentence in the worst case, as
+expected for a problem of this kind. In practice the types and the scope
+condition keep the chart small. Appendix~\ref{sec:search} describes algorithms that
+build fewer items when only the best readings are needed.
+
+\subsection{From the forest to readings and terms}
+\label{sec:extract}
+
+The forest can be read as a set of rewrite rules on items, like the rules
+of a context-free grammar: a hyperedge $\chi\rightarrow f\cdot a$ rewrites
+the item $\chi$ into its functor $f$ and its argument $a$, and a lexical
+hyperedge $\iota\rightarrow w$ rewrites an initial item into its lexical
+entry.
+
+\paragraph{Extracting a reading.} A reading is obtained by following the
+rules top-down, from a goal item to the lexical entries. An item with
+several hyperedges is a choice point, and one of them is chosen. The result
+is a \emph{derivation tree}. Each of its rewrites $\chi\rightarrow f\cdot a$
+contributes its arc $r\xrightarrow{j}r'$, and these arcs form a reading tree
+in the sense of Section~\ref{sec:graph}. Its term is computed bottom-up on the derivation
+tree, $\mathrm{term}(\iota)=\sem{w}$ and
+$\mathrm{term}(\chi)=\mathrm{term}(f)\,(\lambda x_\alpha.\,\mathrm{term}(a))$,
+where $\alpha$ is the annotation of the filled slot ($\lambda x_\alpha$ is
+empty for a first-order slot), and then $\beta$-reduced.
+
+\paragraph{All readings or the best ones.} In practice there are two
+options. We may enumerate all readings, one per combination of choices;
+their number, given by the inside recursion
+$N(\chi)=\sum_{\chi\rightarrow f\cdot a}N(f)\,N(a)$, is exponential in
+general. Or we let the scores choose: each rewrite gets the score $w(r,j,r')$ of its
+arc (Section~\ref{sec:weights}), and the same recursion with $\max$ and $+$
+in place of $\sum$ and $\times$ gives the best reading (Viterbi), or the $k$
+best, taken over all goal items. Because the heads are part of the items,
+the arc of a rewrite does not depend on how $f$ and $a$ were built, and the
+recursion is exact.
+
+\subsection{Example: \emph{John loves Mary}}
+
+The nodes are $1$ (\emph{John}), $2$ (\emph{loves}) and $3$ (\emph{Mary}).
+\begin{center}
+\begin{tabular}[t]{ccll}
+  \toprule
+  item & head & index set & type\\
+  \midrule
+  1 & 1 & $\{1\}$ & $\tE$\\
+  2 & 2 & $\{2\}$ & $\tE\to\tE\to\tT$\\
+  3 & 3 & $\{3\}$ & $\tE$\\
+  4 & 2 & $\{1,2\}$ & $\tE\to\tT$\\
+  5 & 2 & $\{2,3\}$ & $\tE\to\tT$\\
+  6 & 2 & $\{1,2,3\}$ & $\tT$\\
+  \bottomrule
+\end{tabular}
+\qquad
+\begin{tabular}[t]{lll}
+  \toprule
+  hyperedge & arc & lexical term\\
+  \midrule
+  $1\rightarrow\textit{John}$ & & $\cst{john}$\\
+  $2\rightarrow\textit{loves}$ & & $\lambda x.\lambda y.\,\cst{love}(x,y)$\\
+  $3\rightarrow\textit{Mary}$ & & $\cst{mary}$\\
+  $4\rightarrow 2\cdot 1$ & $2\xrightarrow{0}1$ &\\
+  $5\rightarrow 2\cdot 3$ & $2\xrightarrow{0}3$ &\\
+  $6\rightarrow 4\cdot 3$ & $2\xrightarrow{1}3$ &\\
+  $6\rightarrow 5\cdot 1$ & $2\xrightarrow{1}1$ &\\
+  \bottomrule
+\end{tabular}
+\end{center}
+Item 6 is the goal; both derivations have the verb as head. It has two hyperedges, hence two derivations, which are
+the readings $G_1$ and $G_2$ of Section~\ref{sec:john}. Attempts that fail
+include $4\cdot1$ and $5\cdot3$ (the index sets overlap) and $1\cdot3$
+(neither is a functor). Choosing between the two hyperedges of
+item 6 is the job of the scores of Section~\ref{sec:order}.
+
+\paragraph{Reconstruction.} Through $6\rightarrow4\cdot3$:
+$\mathrm{term}(4)=(\lambda x.\lambda y.\,\cst{love}(x,y))\,\cst{john}
+\to_\beta\lambda y.\,\cst{love}(\cst{john},y)$ and
+$\mathrm{term}(6)=\cst{love}(\cst{john},\cst{mary})$. Through
+$6\rightarrow5\cdot1$: $\mathrm{term}(5)=\lambda y.\,\cst{love}(\cst{mary},y)$
+and $\mathrm{term}(6)=\cst{love}(\cst{mary},\cst{john})$. One item, two
+terms.
+
+\subsection{Example: \emph{every student read a book}}
+\label{sec:pevery}
+
+The nodes are those of Section~\ref{sec:every}, with the same numbers
+and colours: the words $\nE{1}$ (residual of \emph{every}), $2$
+(\emph{student}), $3$ (\emph{read}), $\nA{4}$ (residual of \emph{a}), $5$
+(\emph{book}), and the store $\nE{h_1}$, $\nE{h_2}$ (restrictor and scope
+of \emph{every}), $\nA{h_3}$, $\nA{h_4}$ (restrictor and scope of
+\emph{a}). These nine nodes give the nine initial items; the derived items
+are numbered from $6$ on.
+
+\paragraph{Only part of the chart.} We do not give the full chart. It has
+53 items, and its two goal items have 16 derivations each: the types let each noun and
+each slot of the verb take any of the four hypotheses
+(Section~\ref{sec:det}). We give only the subset of items and hyperedges
+that yields the two expected readings, in which \emph{student} goes with
+\emph{every}, \emph{book} with \emph{a}, and \emph{every student} is the
+subject. A Viterbi parser with a good scoring system concentrates on this
+subset anyway: with a best-first agenda, the items of low-scoring readings
+are built late or not at all.
+\begin{center}
+\small
+\begin{tabular}[t]{ccll}
+  \toprule
+  item & head & index set & type\\
+  \midrule
+  $\nE{1}$ & $\nE{1}$ & $\{\nE{1}\}$ & $\tT\req{\nE{h_1}}\to\tT\req{\nE{h_2}}\to\tT$\\
+  $2$ & $2$ & $\{2\}$ & $\tE\to\tT$\\
+  $3$ & $3$ & $\{3\}$ & $\tE\to\tE\to\tT$\\
+  $\nA{4}$ & $\nA{4}$ & $\{\nA{4}\}$ & $\tT\req{\nA{h_3}}\to\tT\req{\nA{h_4}}\to\tT$\\
+  $5$ & $5$ & $\{5\}$ & $\tE\to\tT$\\
+  $\nE{h_1}$ & $\nE{h_1}$ & $\{\nE{h_1}\}$ & $\tE$\\
+  $\nE{h_2}$ & $\nE{h_2}$ & $\{\nE{h_2}\}$ & $\tE$\\
+  $\nA{h_3}$ & $\nA{h_3}$ & $\{\nA{h_3}\}$ & $\tE$\\
+  $\nA{h_4}$ & $\nA{h_4}$ & $\{\nA{h_4}\}$ & $\tE$\\\midrule
+  $6$ & $2$ & $\{2,\nE{h_1}\}$ & $\tT$\\
+  $7$ & $3$ & $\{3,\nE{h_2}\}$ & $\tE\to\tT$\\
+  $8$ & $5$ & $\{5,\nA{h_3}\}$ & $\tT$\\
+  $9$ & $\nE{1}$ & $\{\nE{1},2,\nE{h_1}\}$ & $\tT\req{\nE{h_2}}\to\tT$\\
+  $10$ & $3$ & $\{3,\nE{h_2},\nA{h_4}\}$ & $\tT$\\
+  $11$ & $\nA{4}$ & $\{\nA{4},5,\nA{h_3}\}$ & $\tT\req{\nA{h_4}}\to\tT$\\
+  $12$ & $\nE{1}$ & $\{\nE{1},2,3,\nE{h_1},\nE{h_2},\nA{h_4}\}$ & $\tT$\\
+  $13$ & $\nA{4}$ & $\{3,\nA{4},5,\nE{h_2},\nA{h_3},\nA{h_4}\}$ & $\tT$\\
+  $14$ & $\nE{1}$ & $\text{all}$ & $\tT$\\
+  $15$ & $\nA{4}$ & $\text{all}$ & $\tT$\\
+  \bottomrule
+\end{tabular}
+\qquad
+\begin{tabular}[t]{lll}
+  \toprule
+  hyperedge & arc & lexical term\\
+  \midrule
+  $\nE{1}\rightarrow\textit{every}$ & & $\lambda v.\lambda w.\,\cst{every}\,v\,w$\\
+  $2\rightarrow\textit{student}$ & & $\lambda x.\,\cst{student}\,x$\\
+  $3\rightarrow\textit{read}$ & & $\lambda x.\lambda y.\,\cst{read}(x,y)$\\
+  $\nA{4}\rightarrow\textit{a}$ & & $\lambda v.\lambda w.\,\cst{a}\,v\,w$\\
+  $5\rightarrow\textit{book}$ & & $\lambda x.\,\cst{book}\,x$\\
+  $\nE{h_1}\rightarrow \xE{1}$ & & $\xE{1}$\\
+  $\nE{h_2}\rightarrow \xE{2}$ & & $\xE{2}$\\
+  $\nA{h_3}\rightarrow \xA{3}$ & & $\xA{3}$\\
+  $\nA{h_4}\rightarrow \xA{4}$ & & $\xA{4}$\\
+  $6\rightarrow 2\cdot h_1$ & $2\xrightarrow{0}\nE{h_1}$ &\\
+  $7\rightarrow 3\cdot h_2$ & $3\xrightarrow{0}\nE{h_2}$ &\\
+  $8\rightarrow 5\cdot h_3$ & $5\xrightarrow{0}\nA{h_3}$ &\\
+  $9\rightarrow 1\cdot 6$ & $\nE{1}\xrightarrow{0}2$ &\\
+  $10\rightarrow 7\cdot h_4$ & $3\xrightarrow{1}\nA{h_4}$ &\\
+  $11\rightarrow 4\cdot 8$ & $\nA{4}\xrightarrow{0}5$ &\\
+  $12\rightarrow 9\cdot 10$ & $\nE{1}\xrightarrow{1}3$ &\\
+  $13\rightarrow 11\cdot 10$ & $\nA{4}\xrightarrow{1}3$ &\\
+  $14\rightarrow 9\cdot 13$ & $\nE{1}\xrightarrow{1}\nA{4}$ &\\
+  $15\rightarrow 11\cdot 12$ & $\nA{4}\xrightarrow{1}\nE{1}$ &\\
+  \bottomrule
+\end{tabular}
+\end{center}
+Items 14 and 15 are the goals. They have the same index set and type but
+different heads, so the two scope orders are not packed together: item 14,
+with head $\nE{1}$, is the left reading of Figure~\ref{fig:scope}
+(\emph{every} takes wide scope; its derivation goes through items 9, 13, 6,
+11, 10, 8, 7), and item 15, with head $\nA{4}$, is the right reading. Each
+of them has one hyperedge here, and the scores compare them directly. In the
+full chart each goal has 15 more derivations, through items not shown
+here.
+
+\paragraph{Where the conditions bite.}
+\begin{itemize}
+  \item Items 9 and 11 fill the restrictor slots. Slot~0 of $\nE{1}$
+    accepts item 6 because $\nE{h_1}\in\{2,\nE{h_1}\}$; it rejects items 8
+    and 10, which do not contain $\nE{h_1}$. Symmetrically for $\nA{4}$.
+  \item Items 12 and 13 fill the scope slots: $\nE{h_2}$ and $\nA{h_4}$ are
+    both in $\{3,\nE{h_2},\nA{h_4}\}$. Item 9 rejects item 8 as its scope
+    (no $\nE{h_2}$), and item 11 rejects item 6 (no $\nA{h_4}$).
+  \item Each goal combines a residual with the other quantifier's result:
+    $9\cdot13$ for item 14 and $11\cdot12$ for item 15. The combination $9\cdot12$ fails because
+    the index sets overlap (linearity).
+  \item Outside the subset, the full chart also contains for instance
+    $2\cdot h_3$ (\emph{student} with the restrictor of \emph{a}),
+    $2\cdot h_2$ (\emph{student} with the scope variable of \emph{every}) and
+    $3\cdot h_4$ (\emph{book}'s scope variable as subject). They lead to the
+    30 other readings, which the scores rank lower.
+\end{itemize}
+
+\paragraph{Reconstruction.} The terms of the items, after $\beta$-reduction
+and with $\cst{every}$ and $\cst{a}$ unfolded, are:
+\begin{center}
+\small
+\begin{tabular}{lll}
+  \toprule
+  item & through & term\\
+  \midrule
+  6 & $2\cdot h_1$ & $\cst{student}\,\xE{1}$\\
+  7 & $3\cdot h_2$ & $\lambda y.\,\cst{read}(\xE{2},y)$\\
+  8 & $5\cdot h_3$ & $\cst{book}\,\xA{3}$\\
+  9 & $1\cdot6$ & $\lambda w.\,\forall x\,(\cst{student}\,x\to w\,x)$\\
+  10 & $7\cdot h_4$ & $\cst{read}(\xE{2},\xA{4})$\\
+  11 & $4\cdot8$ & $\lambda w.\,\exists y\,(\cst{book}\,y\wedge w\,y)$\\
+  12 & $9\cdot10$ & $\forall x\,(\cst{student}\,x\to\cst{read}(x,\xA{4}))$\\
+  13 & $11\cdot10$ & $\exists y\,(\cst{book}\,y\wedge\cst{read}(\xE{2},y))$\\
+  14 & $9\cdot13$ & $\forall x\,(\cst{student}\,x\to\exists y\,(\cst{book}\,y\wedge\cst{read}(x,y)))$\\
+  15 & $11\cdot12$ & $\exists y\,(\cst{book}\,y\wedge\forall x\,(\cst{student}\,x\to\cst{read}(x,y)))$\\
+  \bottomrule
+\end{tabular}
+\end{center}
+At item 9 the slot $\tT\req{\nE{h_1}}$ abstracts over $\xE{1}$: the
+argument $\cst{student}\,\xE{1}$ becomes the restrictor
+$\lambda\xE{1}.\,\cst{student}\,\xE{1}$. At item 12 the slot
+$\tT\req{\nE{h_2}}$ abstracts over $\xE{2}$ in the same way. The terms of
+intermediate items may be open (items 10, 12, 13 contain free hypotheses),
+but the terms of a goal are closed: every hypothesis is bound by its
+residual. The two goal terms are the surface reading~\eqref{eq:surface} and
+the inverse reading~\eqref{eq:inverse}.
+
+%======================================================================
+\section{Extension: discourse representation structures}
+\label{sec:drt}
+
+Nothing in the parser depends on the meaning language. Items carry no
+$\lambda$-terms (Section~\ref{sec:chart}); terms are only built when a
+reading is read off the forest, by application, abstraction over
+hypotheses and $\beta$-normalization. Discourse Representation Theory
+(DRT; \citealp{kamp93}) can therefore be added by changing the lexicon alone,
+plus one step after normalization that reads the normal form as a box. The
+types, the decomposition of quantifiers, the chart and the scores are
+unchanged.
+
+\subsection{DRSs}
+
+A discourse representation structure (DRS), or box, is a pair
+$\dlin{\bar x}{\bar C}$ of a set of \emph{discourse referents} $\bar x$
+(its universe) and a set of \emph{conditions} $\bar C$. A condition is an
+atomic formula $P(x_1,\dots,x_n)$, a negation $\neg K$, or an implication
+$K\Rightarrow K'$, where $K,K'$ are boxes. For example, \emph{a student
+sleeps} is
+\[
+  \drs{x}{\cst{student}(x)\\\cst{sleeps}(x)}
+  \qquad\text{or, linearly,}\qquad
+  \dlin{x}{\cst{student}(x),\ \cst{sleeps}(x)} .
+\]
+A referent is \emph{accessible} from a condition if it is declared in the
+universe of a box that contains the condition, or in the antecedent $K$ of
+an implication $K\Rightarrow K'$ whose consequent $K'$ contains it. The
+referents of the antecedent of a universal are thus accessible in its
+consequent; this is what makes DRT the natural format for discourse and
+anaphora.
+
+\subsection{DRSs as $\lambda$-terms}
+
+We add a base type $\tD$ for DRSs and six constants. Discourse referents
+are $\lambda$-bound variables, introduced by binder constants as $\exists$
+and $\forall$ bind their variables in the first-order fragment:
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  constant & type & read off as\\
+  \midrule
+  $\cst{cond}\,\varphi$ & $\tT\to\tD$ & $\dlin{}{\varphi}$\\
+  $\cst{merge}\,K\,K'$ & $\tD\to\tD\to\tD$ & $K\oplus K'$\\
+  $\cst{new}\,(\lambda x.K)$ & $(\tE\to\tD)\to\tD$ & $\dlin{x}{}\oplus K$\\
+  $\cst{imp}\,(\lambda x.K)\,(\lambda x.K')$ & $(\tE\to\tD)\to(\tE\to\tD)\to\tD$ & $\dlin{}{\dlin{x}{}\oplus K\Rightarrow K'}$\\
+  $\cst{neg}\,K$ & $\tD\to\tD$ & $\dlin{}{\neg K}$\\
+  $\cst{pre}\,(\lambda x.K)\,(\lambda x.K')$ & $(\tE\to\tD)\to(\tE\to\tD)\to\tD$ & $K'$, presupposing $\dlin{x}{}\oplus K$\\
+  \bottomrule
+\end{tabular}
+\end{center}
+The last constant is for referring expressions, and its reading off is
+explained with pronouns in Section~\ref{sec:discourse}.
+The merge of two boxes is the union of their universes and of their
+conditions: $\dlin{\bar x}{\bar C}\oplus\dlin{\bar y}{\bar D}=\dlin{\bar x\bar y}{\bar C\bar D}$.
+Reading off is a function $\sem{\cdot}$ from closed normal terms of type
+$\tD$ to boxes; without $\cst{pre}$, it is defined by
+\begin{align*}
+  \sem{\cst{cond}\,\varphi} &= \dlin{}{\varphi} &
+  \sem{\cst{merge}\,K\,K'} &= \sem{K}\oplus\sem{K'}\\
+  \sem{\cst{new}\,(\lambda x.K)} &= \dlin{x}{}\oplus\sem{K} &
+  \sem{\cst{neg}\,K} &= \dlin{}{\neg\sem{K}}\\
+  \sem{\cst{imp}\,(\lambda x.K)\,(\lambda x'.K')} &= \dlin{}{\dlin{x}{}\oplus\sem{K}\Rightarrow\sem{K'[x':=x]}}
+\end{align*}
+where each $x$ is a fresh referent (and an argument of $\cst{new}$ or
+$\cst{imp}$ that is not an abstraction is $\eta$-expanded first). The two
+abstractions of $\cst{imp}$ are given the same referent: this is how the
+restrictor's referent becomes accessible in the scope.
+
+Since referents are bound variables, the $\beta$-normalizer renames them
+when needed, so two merged boxes never declare the same referent. In
+$\lambda$-DRT, where the universe of a box lists its referents directly,
+this renaming has to be done by the merge itself.
+
+\subsection{Lexicon}
+
+Only the result types change, from $\tT$ to $\tD$, and the goal of the
+chart becomes $\tD$:
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  word & type & term\\
+  \midrule
+  a & $(\tE\to\tD)\to(\tE\to\tD)\to\tD$ & $\lambda P.\lambda Q.\,\cst{new}\,(\lambda x.\,\cst{merge}\,(P\,x)\,(Q\,x))$\\
+  every & $(\tE\to\tD)\to(\tE\to\tD)\to\tD$ & $\lambda P.\lambda Q.\,\cst{imp}\,P\,Q$\\
+  no & $(\tE\to\tD)\to(\tE\to\tD)\to\tD$ & $\lambda P.\lambda Q.\,\cst{neg}\,(\cst{new}\,(\lambda x.\,\cst{merge}\,(P\,x)\,(Q\,x)))$\\
+  student & $\tE\to\tD$ & $\lambda x.\,\cst{cond}\,(\cst{student}\,x)$\\
+  read & $\tE\to\tE\to\tD$ & $\lambda x.\lambda y.\,\cst{cond}\,(\cst{read}(x,y))$\\
+  John & $(\tE\to\tD)\to\tD$ & $\lambda Q.\,\cst{pre}\,(\lambda x.\,\cst{cond}\,(x=\cst{john}))\,Q$\\
+  \bottomrule
+\end{tabular}
+\end{center}
+A name presupposes its referent, as pronouns do in
+Section~\ref{sec:discourse}. This referent always goes to the main box:
+\emph{John sleeps} is $\dlin{x_1}{x_1=\cst{john},\ \cst{sleeps}(x_1)}$.
+Names are discussed with definites in the tutorial (exercise~6).
+The determiners have the same type shape as before, so Hepple's compilation
+decomposes them in the same way, into a residual
+$\tD\req{h}\to\tD\req{h'}\to\tD$ and two hypotheses of type $\tE$. For
+\emph{every student read a book}, the chart of Section~\ref{sec:pevery} is
+unchanged up to the name of the result type: the same 53 items, the same
+two goal items with $16+16$ derivations, and the same arc scores.
+
+\subsection{Example: \emph{every student read a book}}
+
+The two best readings normalize to
+\begin{align*}
+  &\cst{imp}\,(\lambda x_1.\,\cst{cond}\,(\cst{student}\,x_1))\,
+    (\lambda x_2.\,\cst{new}\,(\lambda x_3.\,\cst{merge}\,(\cst{cond}\,(\cst{book}\,x_3))\,(\cst{cond}\,(\cst{read}(x_2,x_3)))))\\
+  &\cst{new}\,(\lambda x_1.\,\cst{merge}\,(\cst{cond}\,(\cst{book}\,x_1))\,
+    (\cst{imp}\,(\lambda x_2.\,\cst{cond}\,(\cst{student}\,x_2))\,(\lambda x_3.\,\cst{cond}\,(\cst{read}(x_3,x_1)))))
+\end{align*}
+and are read off as the boxes
+\[
+  \drs{\ }{\drs{x_1}{\cst{student}(x_1)}\Rightarrow\drs{x_2}{\cst{book}(x_2)\\\cst{read}(x_1,x_2)}}
+  \qquad\qquad
+  \drs{x_1}{\cst{book}(x_1)\\[2pt]\drs{x_2}{\cst{student}(x_2)}\Rightarrow\drs{\ }{\cst{read}(x_2,x_1)}}
+\]
+for the surface ($\forall>\exists$) and the inverse ($\exists>\forall$)
+reading.
+
+\subsection{Truth conditions}
+
+A box is translated to first-order logic by the standard
+translation~\citep{kamp93}:
+\begin{align*}
+  \dlin{\bar x}{C_1,\dots,C_n}^* &= \exists\bar x\,(C_1^*\wedge\dots\wedge C_n^*) &
+  (\neg K)^* &= \neg K^*\\
+  (\dlin{\bar x}{C_1,\dots,C_n}\Rightarrow K)^* &= \forall\bar x\,(C_1^*\wedge\dots\wedge C_n^*\to K^*) &
+  P(\bar a)^* &= P(\bar a)
+\end{align*}
+The two boxes above translate to the formulas \eqref{eq:surface} and
+\eqref{eq:inverse}. The translation also gives the boxes a truth value in
+the model, with the evaluator of the first-order fragment. It is a useful
+check of a DRS lexicon: each DRS reading must translate to a formula
+equivalent to the corresponding first-order reading. \textsf{drterm} computes the same
+truth value directly on the box: it looks for values of the referents that
+satisfy the conditions, and checks each condition as soon as its referents
+have a value.
+
+\subsection{Discourse}
+\label{sec:discourse}
+
+The parser stays at the sentence level: it parses one \emph{discourse
+unit} at a time, a sentence or a clause. Everything that concerns the
+discourse happens after reading off, on boxes.
+
+\paragraph{Units.} Each parsed unit receives a label $\pi_n$, numbered
+$\pi_1,\pi_2,\dots$ in the order of parsing, as in SDRT
+(Appendix~\ref{sec:sdrt}). Its words are numbered from 1, as in the
+parsing section (Section~\ref{sec:parsing}). The unit stores one box, the box of its best
+reading. Every referent of the box remembers its \emph{origin}: the binder
+$\cst{new}$, $\cst{imp}$ or $\cst{pre}$ that introduces it comes from the lexical term of
+one node, say node $i$ of unit $\pi_n$, and the referent is tagged with the
+pair $(n,i)$. Referent names are local to a unit; they are renamed apart only
+when units are merged.
+
+\paragraph{Merge.} The merge of two units is a new unit:
+\[
+  \pi_k = \pi_i\oplus\pi_j, \qquad K_k = K_i\oplus K_j ,
+\]
+where $k$ is the next free label and the referents of $K_j$ are renamed apart
+from those of $K_i$. Merge is a \emph{copy}: $\pi_i$ and $\pi_j$ are left as
+they are, and can be merged again, in other combinations. It is the plain
+conjunction of the two units, the simplest of the discourse relations of
+SDRT. Merge is not symmetric: $\pi_j$ may refer to referents of $\pi_i$,
+not the converse.
+
+\paragraph{Anaphora by coindexing.} A pronoun cannot be an arc to its
+antecedent: the antecedent is a node of another unit, or a node already used
+once in the reading. Anaphora is therefore resolved after reading off. We
+expect the antecedent to be given by a coreference decoration of the pronoun
+token:
+\[
+  \textit{it}\,[\mathrm{coref}=n.i]
+  \quad\text{(the antecedent is node $i$ of unit $\pi_n$)}
+  \qquad
+  \textit{it}\,[\mathrm{coref}=.i]
+  \quad\text{(node $i$ of the same unit)} .
+\]
+These decorations may be given by hand or by a coreference resolver.
+
+\paragraph{Pronouns as presuppositions.} As in DRT~\citep{kamp93}, a pronoun
+introduces a referent of its own, equated with its antecedent. The equation
+has an unknown side, a \emph{metavariable} $?p$. Following
+\citet{vandersandt92}, we consider that this material is
+\emph{presupposed}: it is not part of what the sentence asserts, and it belongs with the
+antecedent. The constant $\cst{pre}$ marks it:
+\[
+  \cst{it} = \lambda Q.\,\cst{pre}\,(\lambda x.\,\cst{cond}\,(x={?p}))\,Q
+  \qquad (\tE\to\tD)\to\tD .
+\]
+$\cst{pre}\,P\,Q$ is read off as the box $Q(x)$, for a fresh referent $x$,
+to which the presupposed box $\dlin{x}{P(x)}$ is attached. Resolution then
+moves the presupposed box to its place. The pronoun is thus a noun phrase of
+the type of \emph{someone}, compiled by Hepple's method like the other
+quantifiers, and the chart is built as before. The metavariable is not bound by a $\lambda$:
+normalization leaves it untouched, and it keeps the pronoun's decoration. A
+box with an unassigned metavariable is \emph{open}; only closed boxes are
+evaluated.
+
+\paragraph{Resolution.} Resolving the pronoun assigns ${?p}$ the referent of
+the antecedent node. If the node is a determiner, it is the referent the
+determiner introduces. If it is a noun, it is the referent of the
+determiner that takes the noun as argument in the reading. If it is a name,
+it is the referent the name introduces. Resolution happens as soon as the antecedent is
+there:
+\begin{itemize}
+  \item \emph{intra-sentential} anaphora, $\mathrm{coref}=.i$, is resolved
+    immediately, when the reading is read off;
+  \item \emph{inter-sentential} anaphora, $\mathrm{coref}=n.i$, is resolved
+    by merge: $\pi_n\oplus\pi_j$ renames the referents of $K_j$ apart, then
+    assigns the metavariables of $K_j$ that point to $\pi_n$. Metavariables
+    pointing to other units stay unassigned.
+\end{itemize}
+The presupposed box $\dlin{x}{P(x)}$ is then merged into
+\begin{center}
+  \emph{the outermost box from which all its free referents are accessible.}
+\end{center}
+We call it the \emph{landing} box. For a pronoun, the only free
+referent is the antecedent $y$, brought in by the equation $x=y$, so the
+landing box is the one that declares $y$. As long as ${?p}$ is unassigned
+it does not count as a referent: a pronoun with an antecedent in another
+unit lands in the main box of its own unit, and the merge puts it with its antecedent.
+
+\paragraph{Accessibility.} Accessibility is that of
+DRT~\citep{kamp93}: from the box where the pronoun arises, one can access the universe of
+this box, of the enclosing boxes, and of the antecedent of an implication
+whose consequent contains it. If $y$ is not accessible, there is no landing
+box and resolution fails. Across units, only
+the referents of the main box of $K_n$ are accessible. Take
+\[
+  \pi_1\colon \textit{John owns a donkey}, \qquad
+  \pi_2\colon \textit{it}\,[\mathrm{coref}=1.4]\ \textit{sleeps},
+\]
+where word~4 of $\pi_1$ is \emph{donkey}. Then
+$K_1=\dlin{x_1\,x_2}{x_1=\cst{john},\ \cst{donkey}(x_2),\ \cst{own}(x_1,x_2)}$, and
+$K_2=\dlin{x_1}{x_1={?p},\ \cst{sleeps}(x_1)}$ is open, with ${?p}$ pointing
+to word~4 of $\pi_1$. The merge renames the pronoun's referent to $x_3$ and
+assigns ${?p}:=x_2$:
+\[
+  \pi_3=\pi_1\oplus\pi_2,\qquad
+  K_3=\dlin{x_1\,x_2\,x_3}{x_1=\cst{john},\ \cst{donkey}(x_2),\ \cst{own}(x_1,x_2),\ x_3=x_2,\ \cst{sleeps}(x_3)} .
+\]
+With $\pi_4$ \emph{every farmer owns a donkey} instead, the donkey's
+referent lies in the consequent of an implication, and
+$\pi_4\oplus\pi_5$ with $\pi_5$ \emph{it}\,[$\mathrm{coref}=4.5$] \emph{sleeps}
+fails: the referent is not accessible, and the failure names the box that
+blocks it. Inside a unit, the same rule licenses donkey anaphora. With a
+relative pronoun $\lambda R.\lambda P.\lambda x.\,\cst{merge}\,(P\,x)\,(R\,x)$
+of type $(\tE\to\tD)\to(\tE\to\tD)\to\tE\to\tD$, \emph{every farmer who owns
+a donkey beats it}\,[$\mathrm{coref}=.6$] is resolved at reading off. The
+pronoun arises in the consequent and lands in the antecedent, with the donkey:
+\[
+  \dlin{}{\dlin{x_1\,x_2\,x_3}{\cst{farmer}(x_1),\cst{donkey}(x_2),\cst{own}(x_1,x_2),\ x_3=x_2}\Rightarrow\dlin{}{\cst{beat}(x_1,x_3)}} .
+\]
+
+\paragraph{Descriptions, binding and accommodation.}
+The other referring expressions, definites, names, demonstratives and
+possessives, follow the same scheme. They add a description $D$ to the
+equation of the pronoun:
+\[
+  \lambda Q.\,\cst{pre}\,(\lambda x.\,\cst{merge}\,(\cst{cond}\,(x={?p}))\,(D\,x))\,Q
+  \qquad (\tE\to\tD)\to\tD .
+\]
+For \emph{the}, $D$ is the noun; for \emph{John}, it is
+$\lambda x.\,\cst{cond}\,(x=\cst{john})$. The tutorial (exercises 6 and~7)
+motivates and lists the entries. Two things are new with respect to
+pronouns: an expression without decoration may drop its equation, and its
+description may contain other free referents. The landing rule applies as it
+is, and gives the cases distinguished by
+\citet{vandersandt92} and \citet{geurts99}, which Boxer also
+implements~\citep{bos03,bos08}:
+\begin{itemize}
+  \item \emph{Binding}: with an antecedent, the presupposed box lands in the box
+    that declares it, like a pronoun. If the antecedent is not accessible,
+    the reading is discarded.
+  \item \emph{Global accommodation}: without antecedent and without other
+    free referents, it lands in the main box. \emph{Every student likes the cat} is
+    $\dlin{x_1}{\cst{cat}(x_1),\ \dlin{x_2}{\cst{student}(x_2)}\Rightarrow\dlin{}{\cst{like}(x_2,x_1)}}$.
+  \item \emph{Intermediate accommodation}: if the description contains a
+    referent bound lower, it lands where that referent is declared.
+    \emph{Every farmer likes the donkey that likes him}\,[$\mathrm{coref}=.1$] is
+    \[
+      \dlin{}{\dlin{x_1\,x_2\,x_3}{\cst{farmer}(x_1),\ x_2=x_1,\ \cst{donkey}(x_3),\ \cst{like}(x_3,x_2)}\Rightarrow\dlin{}{\cst{like}(x_1,x_3)}} .
+    \]
+\end{itemize}
+Presuppositions may be nested, as in \emph{his donkey}. They are resolved innermost first,
+and a presupposition waits for the one that introduces its antecedent. The
+rule is deterministic, which excludes two options of the theory. \emph{Local
+accommodation}, which leaves the presupposition where it arises, is never
+produced. And a presupposition that fails is read as falsity, because it is merged with the assertion; as $\cst{pre}$ keeps it apart until
+resolution, it could also be evaluated first.
+
+\paragraph{Scope of referring expressions.} Since a referring expression is a quantifier, a sentence has
+readings that differ only by its scope. The landing box does not depend on
+this scope, provided that the antecedent and the referents of the
+description are accessible from the position where the expression arises: these readings then have the same
+box. If the pronoun takes scope above \emph{every} in
+the donkey sentence, $x_2$ is not accessible any more, and the reading is
+discarded. The $k$ best readings are therefore listed without duplicates:
+boxes that differ only by the names of referents and the order of
+conditions count once, with their best score. \emph{Every student likes the
+cat} has 32 derivations, but only 12 distinct boxes.
+
+An alternative avoids the duplicates altogether: give every referring expression the type $\tE$,
+leave its presupposed box attached to the term, and apply the landing rule
+from the condition where the term occurs. This position is the innermost
+one, from which the most referents are accessible. The expression then
+compiles as a first-order word, without a scope hypothesis, and the chart
+is smaller. We keep the quantifier type, which leaves the reading conditions and the
+read-off step as they are.
+
+\paragraph{Telling a discourse.} A discourse $s_1,\dots,s_m$ is told
+sentence by sentence into a \emph{context} $\pi_{\mathit{ctx}}$, a unit that
+starts as the empty box $\dlin{}{}$. Telling $s$ parses it as a new unit
+$\pi_n$ and replaces the context by $\pi_{\mathit{ctx}}\oplus\pi_n$; a pronoun
+of $s$ may thus refer to any unit told before. The reading stored in $\pi_n$
+is chosen among the $k$ best with the model: the most likely reading whose
+merge with the context is true, and the most likely reading if none is. This
+is a principle of charity, a teaching device that needs a model; the
+large-scale version has none and keeps the best reading.
+
+\paragraph{In \textsf{drterm}, the REPL.} \texttt{:parse} stores the best reading of a
+sentence over $\tD$ as a new unit (\texttt{:next} only shows the following ones), \texttt{:units} lists the labelled boxes,
+\texttt{:merge (pi1, pi2)} creates the merge $\pi_1\oplus\pi_2$, and
+\texttt{:tell} tells a sentence into the context (\texttt{:units ctx} shows
+it). Antecedents are token features, \texttt{it[coref=1.4]}. The sample
+DRS lexicon writes the metavariable \texttt{coref}, and marks with
+\texttt{accom=no} the words that need an antecedent:
+\begin{center}
+\begin{tabular}{l}
+\texttt{entry it[accom=no] : (e -> d) -> d =}\\
+\texttt{\ \ (lambda (Q) pre (lambda (x) cond (x == coref)) Q)}
+\end{tabular}
+\end{center}
+and at reading off each occurrence becomes a fresh ${?p_1},{?p_2},\dots$
+
+\subsection{Relation to existing frameworks}
+
+Building DRSs compositionally with $\lambda$-terms and a merge operator is
+standard: it is $\lambda$-DRT~\citep{bos94}, presented in the textbooks of
+\citet{blackburn05} and used at scale by
+Boxer~\citep{bos08}, whose output is the format of the Parallel Meaning
+Bank~\citep{abzianidze17}. Compositional DRT~\citep{muskens96} reaches the
+same boxes inside classical type theory, with referents as indexed
+constants. In $\lambda$-DRT, the determiners are
+\[
+  \cst{a} = \lambda P.\lambda Q.\,(\dlin{x}{}\oplus P(x))\oplus Q(x)
+  \qquad
+  \cst{every} = \lambda P.\lambda Q.\,\dlin{}{(\dlin{x}{}\oplus P(x))\Rightarrow Q(x)}
+\]
+and nouns are $\lambda x.\dlin{}{\cst{student}(x)}$: the entries above are
+the same up to notation. They differ in two respects.
+\begin{itemize}
+  \item \emph{Referents are bound by binder constants.} In $\lambda$-DRT the
+    box itself declares $x$, and the merge must rename referents apart.
+    Here $\cst{new}$ and $\cst{imp}$ bind $x$ by a $\lambda$, as in
+    higher-order abstract syntax~\citep{pfenning88}, and renaming is the
+    $\beta$-normalizer's business. \Citet{degroote06} also treats
+    referents as ordinary $\lambda$-bound variables. The boxes read off are
+    the boxes of $\lambda$-DRT.
+  \item \emph{Verbs are first order.} In $\lambda$-DRT, as in Montague
+    grammar, a transitive verb takes a type-raised object so that a
+    quantified object can combine with it. Here quantified arguments are
+    handled by Hepple's compilation, and the verb keeps the type
+    $\tE\to\tE\to\tD$.
+\end{itemize}
+
+\appendix
+\section{Extension to rhetorical structure (SDRT)}
+\label{sec:sdrt}
+
+Segmented DRT (SDRT; \citealp{asher03}) keeps the boxes of the discourse units
+apart. Each unit box $K_i$ gets a label $\pi_i$, and the discourse is a set
+of labelled boxes $\pi_i:K_i$ with rhetorical relations between labels, such
+as $\cst{Narration}(\pi_1,\pi_2)$ or $\cst{Elaboration}(\pi_1,\pi_2)$. The
+units of Section~\ref{sec:discourse} are already labelled boxes, and their
+merge is the one relation that flattens two units into a conjunction. The
+proposal extends to SDRT in three ways.
+\begin{itemize}
+  \item \emph{The unit level is unchanged.} The parser and the readout
+    produce one box per unit, which is exactly what SDRT labels. Besides
+    the copying merge $\pi_i\oplus\pi_j$, two units can be related by
+    adding $R(\pi_i,\pi_j)$ to the discourse, keeping both boxes apart.
+  \item \emph{Attachment is scored like arcs.} Choosing $\pi_j$ and $R$ is
+    a choice of a labelled arc from the new segment to an earlier one, so
+    the discourse structure is again a graph whose arcs are scored, on the
+    connectives, tense, or a classifier in the large-scale version. Unlike
+    the sentence level, word order matters here: SDRT allows attachment
+    only to the segments on the right frontier of the structure built so
+    far. Attachment is therefore incremental, one segment at a time,
+    with a small candidate set, and $k$ best structures can be kept
+    as for readings.
+  \item \emph{Accessibility follows the relations.} A referent of $K_j$ is
+    accessible from $K_i$ when $\pi_j$ is on the right frontier, and
+    ordinary DRT accessibility applies inside a segment. Resolving a
+    coindexed pronoun (Section~\ref{sec:discourse}) then checks the right
+    frontier instead of the top box of a merged unit, so pronouns and
+    rhetorical structure use the same post-readout step.
+\end{itemize}
+The translation to first-order logic remains the special case where every
+relation is read as conjunction; relations such as $\cst{Explanation}$ or
+$\cst{Contrast}$ add their own conditions. Boxer~\citep{bos08} already outputs
+segmented boxes of this kind for texts, so the extension also moves the
+output closer to that format.
+
+%======================================================================
+\section{Search strategies}
+\label{sec:search}
+
+The agenda of Algorithm~\ref{alg:agenda} builds every item before the scores
+are used. This appendix compares it with four variants. They all use
+the items, the inference rules and the arc scores of
+Section~\ref{sec:parsing}, and they all find the best reading. They only
+differ in the items that they build, and in the order in which they build them:
+\begin{enumerate}
+  \item \emph{exhaustive search} builds all the items;
+  \item \emph{exhaustive search with pruning} leaves out items that no reading
+    can contain;
+  \item \emph{best-first search} builds the most promising items first, and
+    stops at the first reading;
+  \item \emph{A* search} does the same, with a better estimate of what is
+    promising;
+  \item \emph{A* search with a bound per item} improves this estimate again
+    during the search.
+\end{enumerate}
+
+\subsection{Exhaustive search}
+
+This is Algorithm~\ref{alg:agenda}, followed by the extraction of the best
+reading from the complete forest, with the Viterbi recursion of
+Section~\ref{sec:extract}. The agenda is a queue. The order of the items does
+not matter, since all of them are built.
+
+\subsection{Exhaustive search with pruning}
+
+Some items cannot be part of any reading. We call an item
+$\chi=(r,\varphi,A)$ \emph{hopeless} in two cases:
+\begin{itemize}
+  \item \emph{A hypothesis is used too early.} An unfilled slot
+    $B\req{\alpha}$ of $A$ needs a hypothesis that is already in $\varphi$.
+    The argument of this slot must contain $\alpha$ and be disjoint from
+    $\varphi$, so there is none.
+  \item \emph{Two scopes are mixed.} The set $\varphi$ contains hypotheses of
+    two different slots of a word $b$, but not $b$. The item would have to be
+    inside two different arguments of $b$. For instance, no reading
+    contains an item with the two hypotheses $\nE{h_1}$ and $\nE{h_2}$ of
+    \emph{every}, but without \emph{every}.
+\end{itemize}
+Leaving these items out does not change the readings.
+Algorithm~\ref{alg:pruned} is Algorithm~\ref{alg:agenda} with this test. The
+best reading is extracted in the same way.
+
+\begin{algorithm}[H]
+\caption{Construction of the chart and the forest with pruning. Only the test of line~\ref{line:hopeless} is new.}
+\label{alg:pruned}
+\begin{algorithmic}[1]
+\State $\mathit{agenda}\gets$ the initial items $\iota$, each with its lexical hyperedge $\iota\rightarrow w$
+\While{$\mathit{agenda}\neq\emptyset$}
+  \State pop $e$
+  \If{$e\notin\mathit{chart}$}
+    \State add $e$ to $\mathit{chart}$
+    \ForAll{$c\in\mathit{chart}$ and every application $\chi\rightarrow f\cdot a$ with $\{f,a\}=\{e,c\}$}
+      \If{$\chi$ is not hopeless}\label{line:hopeless}
+        \State add $\chi\rightarrow f\cdot a$ to the forest
+        \State push $\chi$
+      \EndIf
+    \EndFor
+  \EndIf
+\EndWhile
+\State \Return the goal items and the forest
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Best-first search}
+\label{sec:bestfirst}
+
+To stop at the first reading, we must be sure that the items still in the
+agenda cannot give a better one. This is the case in Dijkstra's algorithm for
+shortest paths, because the costs of the arcs are never negative.
+\citet{knuth77} extends it to hypergraphs, and hence to our forest.
+
+\paragraph{From scores to costs.} The score of an arc can be positive, so a large item may be
+better than its parts. But every reading fills each slot exactly once. Let
+$u_{r,j}$ be the best score of an arc that fills slot $j$ of $r$. The cost of
+an arc is what it loses with respect to this maximum:
+\[
+  u_{r,j}=\max_{r'}w(r,j,r')
+  \qquad
+  c(r,j,r')=u_{r,j}-w(r,j,r')\ \geq 0 .
+\]
+With $C=\sum_{r,j}u_{r,j}$, every reading $G$ satisfies
+\begin{equation}
+  \mathrm{score}(G)=C-\sum_{(r\xrightarrow{j}r')\in G}c(r,j,r') ,
+  \label{eq:cost}
+\end{equation}
+so the best reading is the cheapest one.
+
+\paragraph{The order of the agenda.} The cost of an item is the cost of its
+best derivation. The other arcs of a reading that contains $\chi$ can only add to the cost. Therefore
+\[
+  \mathrm{bound}(\chi)=C-\mathrm{cost}(\chi)
+\]
+is an upper bound on the score of all the readings that use $\chi$. The agenda returns the
+item with the highest bound. When a goal is popped, no other item can lead to
+a better reading.
+
+\paragraph{The root.} To have a single goal, we add a node $\top$ with one
+slot, which takes the root of the reading. The arcs
+$\top\xrightarrow{0}r$ have the score 0. The goal is the item with head $\top$ that contains all
+the nodes.
+
+\begin{algorithm}[H]
+\caption{Best-first search, given the costs $c$ and the constant $C$.}
+\label{alg:bestfirst}
+\begin{algorithmic}[1]
+\Function{BestFirst}{$c,C$}
+\State $\mathit{agenda}\gets$ the initial items, with cost 0
+\While{$\mathit{agenda}\neq\emptyset$}
+  \State pop the item $e$ with the highest bound $C-\mathrm{cost}(e)$
+  \If{$e$ is the goal}
+    \State \Return its best derivation
+  \EndIf
+  \State add $e$ to $\mathit{chart}$
+  \ForAll{$c'\in\mathit{chart}$ and every application $\chi\rightarrow f\cdot a$ with $\{f,a\}=\{e,c'\}$}
+    \If{$\chi$ is not hopeless}
+      \State add $\chi\rightarrow f\cdot a$ to the forest
+      \State $k\gets\mathrm{cost}(f)+\mathrm{cost}(a)+c(r,j,r')$, where $r\xrightarrow{j}r'$ is the arc of $\chi\rightarrow f\cdot a$
+      \If{$\chi$ is new or $k<\mathrm{cost}(\chi)$}
+        \State $\mathrm{cost}(\chi)\gets k$
+        \State push $\chi$, or move it up in $\mathit{agenda}$
+      \EndIf
+    \EndIf
+  \EndFor
+\EndWhile
+\State \Return no reading
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Ambiguous words.} A word with several entries gives one set of
+nodes per choice of entries. All the choices share one agenda, and each has its
+own constant $C$. The bounds are scores, so they can be compared, and a
+choice with a low bound is never explored.
+
+\subsection{A* search with an assignment bound}
+\label{sec:astar}
+
+The previous bound is optimistic: it lets every slot take its favourite
+node, even when several slots want the same one. But a reading also uses every
+node exactly once: each node, including the root thanks to $\top$, fills one slot. A
+reading is therefore an \emph{assignment} of the nodes to the slots, one to
+one. The converse is false, because an assignment can contain cycles or
+violate the scope condition. The best assignment thus scores at least as much
+as the best reading, and the Hungarian algorithm~\citep{kuhn55} finds it in
+cubic time.
+
+\paragraph{Admissible arcs.} The assignment only uses the arcs
+$r\xrightarrow{j}r'$ that can appear in a reading:
+\begin{itemize}
+  \item the type of slot $j$ of $r$ is the result type of $r'$, and $r'\neq r$;
+  \item a hypothesis of $r$ does not fill another slot of $r$ than its own;
+  \item a node is never below one of its own hypotheses;
+  \item a node without slots only fills a slot $B\req{\alpha}$ when
+    $\alpha$ contains no other node.
+\end{itemize}
+
+\paragraph{Better costs.} Besides the best assignment, the Hungarian algorithm
+returns a number $u_{r,j}$ for each slot and a number $v_{r'}$ for each
+node, such that $u_{r,j}+v_{r'}\geq w(r,j,r')$ for every admissible arc, with an equality
+on the arcs of the best assignment. The number $v_{r'}$ is the price of a node that several slots
+want. We define
+\[
+  c(r,j,r')=u_{r,j}+v_{r'}-w(r,j,r')\ \geq 0
+  \qquad
+  C=\sum_{r,j}u_{r,j}+\sum_{r'}v_{r'} .
+\]
+Equation~\eqref{eq:cost} still holds, since a reading uses every slot and
+every node once. The constant $C$ is now the score of the best assignment. The
+search itself does not change.
+
+\begin{algorithm}[H]
+\caption{A* search with an assignment bound.}
+\label{alg:astar}
+\begin{algorithmic}[1]
+\ForAll{slots $(r,j)$ and nodes $r'$}
+  \State $W[(r,j),r']\gets w(r,j,r')$ if the arc $r\xrightarrow{j}r'$ is admissible, $-\infty$ otherwise
+\EndFor
+\State $(u,v)\gets\Call{Hungarian}{W}$
+\State $C\gets\sum_{r,j}u_{r,j}+\sum_{r'}v_{r'}$
+\If{$C=-\infty$}
+  \State \Return no reading
+\EndIf
+\State $c(r,j,r')\gets u_{r,j}+v_{r'}-w(r,j,r')$ for every admissible arc
+\State \Return $\Call{BestFirst}{c,C}$
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Why it is an A* search.} A* orders the items by the score of what is
+built, plus an estimate of the score of what is missing. With the
+definitions above,
+\[
+  \mathrm{bound}(\chi)=\mathrm{score}(\chi)
+  +\sum_{(r,j)\text{ to fill}}u_{r,j}
+  +\sum_{r'\text{ to attach}}v_{r'} ,
+\]
+where the sums are over the slots not yet filled and the nodes not yet used as arguments in the best derivation
+of $\chi$. The estimate is never too low, so the first reading found is the best one, as in A* parsing of context-free grammars~\citep{klein03}.
+
+\subsection{A* search with a bound per item}
+\label{sec:itembound}
+
+The assignment of Section~\ref{sec:astar} is computed once, before the
+search. When it is far from a reading, the bounds of all the items are too high, and the search
+builds many items for nothing. It departs from a reading in two ways:
+\begin{itemize}
+  \item \emph{Cycles.} A node can be below itself. In \emph{a black cat
+    and a brown dog}, \emph{and} may take \emph{a} as its argument while \emph{a} takes \emph{and}.
+  \item \emph{Scope.} A hypothesis can be outside the slot that introduces
+    it. In \emph{every farmer who owns a donkey feeds it and every student who
+    reads a red book likes a teacher}, a best assignment has no cycle, but 5 hypotheses are misplaced.
+    One of them is the variable of \emph{every}, which is not in the scope of
+    \emph{every}.
+\end{itemize}
+
+\paragraph{The bound of an item.} An item $\chi=(r_0,\varphi,A)$ has
+already used some nodes and filled some slots. We consider it as a single node, and compute the best
+assignment of what is left:
+\begin{itemize}
+  \item the slots to fill are those that remain in $A$, and all the slots of the
+    nodes outside $\varphi$, including $\top$;
+  \item the nodes to attach are $r_0$, which stands for the whole item, and
+    the nodes outside $\varphi$.
+\end{itemize}
+Let $\mathrm{outside}(\chi)$ be the cost of this assignment, with the costs
+$c$ of Section~\ref{sec:astar}. The new bound is
+\[
+  \mathrm{bound}(\chi)=C-\mathrm{cost}(\chi)-\mathrm{outside}(\chi) .
+\]
+It is never higher than the previous one, since $\mathrm{outside}(\chi)\geq0$.
+
+\paragraph{The scope condition.} We know which hypotheses are in $\varphi$, and this excludes some
+arcs to the item:
+\begin{itemize}
+  \item If $A$ has no slot left, the item is complete. It cannot fill a slot
+    $B\req{\alpha}$ unless $\alpha\subseteq\varphi$.
+  \item If $\varphi$ contains a hypothesis of a word $b$, but not $b$ itself,
+    the item must end up in the slot of $b$ that introduced this hypothesis. It cannot fill
+    another slot of $b$, and it cannot be the root.
+\end{itemize}
+For instance, item 6 of Section~\ref{sec:pevery} is \emph{student} with the
+restrictor variable $\nE{h_1}$ of \emph{every}. It is complete, so it cannot be the scope of
+\emph{every}, which requires $\nE{h_2}$, nor an argument of \emph{a}, which requires
+$\nA{h_3}$ or $\nA{h_4}$. Only one slot is left: the restrictor of \emph{every}.
+
+These conditions only remove arcs that no reading contains. The bound is therefore still an upper bound, and the
+first reading found is still the best one. If there is no assignment at all, the item is in no reading, and it is dropped.
+
+\paragraph{Computing it late.} An assignment is much more expensive than an application. We compute it only for the items
+that reach the top of the agenda. The item goes back into the agenda with its new
+bound, and it is combined if it comes out again. When a better derivation of an item is found, the item is pushed again. Its
+older entry, whose bound is out of date, must not be combined. Most items are never
+at the top, and keep the bound of Section~\ref{sec:astar}.
+
+\begin{algorithm}[H]
+\caption{A* search with a bound per item, given the costs $c$ and the constant $C$ of Algorithm~\ref{alg:astar}.}
+\label{alg:itembound}
+\begin{algorithmic}[1]
+\State $\mathit{agenda}\gets$ the initial items, with cost 0 and bound $C$
+\While{$\mathit{agenda}\neq\emptyset$}
+  \State pop the item $e$ with the highest bound
+  \If{$e$ is the goal}
+    \State \Return its best derivation
+  \EndIf
+  \If{the bound of $e$ is out of date}
+    \State drop $e$
+  \ElsIf{$\mathrm{outside}(e)$ is not known}
+    \State $\mathrm{outside}(e)\gets$ the cost of the best assignment of what $e$ leaves, with the scope condition
+    \If{this assignment exists}
+      \State push $e$ with the bound $C-\mathrm{cost}(e)-\mathrm{outside}(e)$
+    \EndIf
+  \Else
+    \State add $e$ to $\mathit{chart}$
+    \State combine $e$ with $\mathit{chart}$ and push the results, as in Algorithm~\ref{alg:bestfirst}
+  \EndIf
+\EndWhile
+\State \Return no reading
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{The next readings on demand}
+
+This is not another way to search: it continues one of the last three algorithms, which stop with an agenda and a partial forest. To get the
+next reading, we first look for it in this forest, with the lazy $k$-best
+extraction of \citet{huang05}. It is the right one if no item
+of the agenda can do better. Otherwise the search goes on. This combination
+is close to the $k$-best A* parsing of \citet{pauls09}.
+
+\begin{algorithm}[H]
+\caption{The $n$-th best reading, after Algorithm~\ref{alg:bestfirst}, \ref{alg:astar} or~\ref{alg:itembound} has started.}
+\label{alg:next}
+\begin{algorithmic}[1]
+\Function{Reading}{$n$}
+\Loop
+  \State $d\gets$ the $n$-th best derivation of the goal in the current forest, if any
+  \If{$d$ exists and no item of $\mathit{agenda}$ has a bound above $\mathrm{score}(d)$}
+    \State \Return $d$
+  \EndIf
+  \If{$\mathit{agenda}=\emptyset$}
+    \State \Return no more readings
+  \EndIf
+  \State pop one more item and process it, as in the algorithm that has started
+\EndLoop
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+With a bound per item, the forest lacks the items whose bound is too low, even if they are cheap. The extraction must
+take this into account: to find all the readings up to a cost $k$, it only uses the derivations of an item
+$\chi$ that cost at most $k-\mathrm{outside}(\chi)$. The others would come too early, before
+cheaper ones that are not built yet.
+
+\subsection{Comparison}
+
+Table~\ref{tab:search} compares the five search strategies on nine sentences,
+parsed with the sample grammar. All the programs use the same items and the same scores. The times of the first three strategies come from a test program, those of A* from an earlier version of \textsf{usem}, and those of A* with a bound per item from the
+current one. In \textsf{drterm},
+the REPL, \texttt{:parse} uses the A* search with a bound per item, \texttt{:next} gives the next reading, and \texttt{:chart} builds the whole chart with the
+exhaustive search. The sentences are:
+\begin{enumerate}
+  \renewcommand{\labelenumi}{(\arabic{enumi})}
+  \setlength{\itemsep}{0pt}
+  \item \emph{a student reads a red book}
+  \item \emph{every farmer who owns a donkey feeds it}
+  \item \emph{a student reads a book and a student reads a book}
+  \item \emph{a student reads a red book and a student reads a blue book}
+  \item \emph{no student who does not like the teacher reads a red book in Paris on Monday}
+  \item \emph{the quick brown fox jumped over the lazy dog and the red block is bigger than the green block}
+  \item \emph{every farmer who owns a donkey feeds it and every student who reads a red book likes a teacher}
+  \item \emph{a student reads a red book and a teacher reads a blue book and a farmer reads a green book}
+  \item \emph{every student reads a red book and a green book and a teacher in Paris likes a black cat and a brown dog}
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrrrrr}
+  \toprule
+  & & exhaustive & with pruning & best-first & A* & A* per item\\
+  \midrule
+  algorithm & & \ref{alg:agenda} & \ref{alg:pruned} & \ref{alg:bestfirst} & \ref{alg:astar} & \ref{alg:itembound}\\
+  order of the agenda & & queue & queue & bound & bound & bound\\
+  hopeless items & & built & left out & left out & left out & left out\\
+  bound computed for & & --- & --- & each slot & the sentence & each item\\
+  stops at the first reading & & no & no & yes & yes & yes\\
+  gives the number of readings & & yes & yes & no & no & no\\
+  \midrule
+  \emph{items built} & \emph{words}\\
+  \quad sentence (1) & 6 & 139 & 129 & 58 & 56 & 43\\
+  \quad sentence (2) & 8 & 647 & 574 & 405 & 257 & 133\\
+  \quad sentence (3) & 11 & 12\,257 & 9\,111 & 308 & 274 & 118\\
+  \quad sentence (4) & 13 & 88\,036 & 70\,276 & 3\,999 & 385 & 201\\
+  \quad sentence (5) & 16 & --- & --- & 325\,391 & 87\,537 & 5\,367\\
+  \quad sentence (6) & 19 & --- & --- & --- & 2\,545 & 500\\
+  \quad sentence (7) & 19 & --- & --- & --- & 351\,973 & 11\,131\\
+  \quad sentence (8) & 20 & --- & --- & 1\,052\,210 & 5\,400 & 494\\
+  \quad sentence (9) & 23 & --- & --- & --- & --- & 151\,851\\
+  \midrule
+  \emph{time in seconds} & \emph{words}\\
+  \quad sentence (1) & 6 & $<0.01$ & $<0.01$ & $<0.01$ & $<0.01$ & $<0.01$\\
+  \quad sentence (2) & 8 & 0.01 & 0.01 & $<0.01$ & $<0.01$ & 0.01\\
+  \quad sentence (3) & 11 & 1.0 & 0.7 & 0.01 & $<0.01$ & 0.01\\
+  \quad sentence (4) & 13 & 33 & 22 & 0.03 & 0.01 & 0.02\\
+  \quad sentence (5) & 16 & --- & --- & 36 & 1.1 & 0.7\\
+  \quad sentence (6) & 19 & --- & --- & --- & 0.02 & 0.06\\
+  \quad sentence (7) & 19 & --- & --- & --- & 9.3 & 1.8\\
+  \quad sentence (8) & 20 & --- & --- & 25 & 0.03 & 0.06\\
+  \quad sentence (9) & 23 & --- & --- & --- & --- & 21\\
+  \bottomrule
+\end{tabular}
+\caption{The five search strategies, when they look for the best reading. \emph{A* per item} is the search with a bound per item. A dash in the figures means that the search was stopped, after 60 seconds or 3 million items.}
+\label{tab:search}
+\end{table}
+
+\paragraph{The next readings.} Table~\ref{tab:next} evaluates Algorithm~\ref{alg:next}. It gives the number of items
+built when the 1st, 2nd, 3rd and 10th readings are returned. The items
+are cumulated: the search goes on from the previous reading. The last column is the time between the 1st reading and the
+10th. With best-first and A* search, the second and the third readings cost almost nothing, a few milliseconds at most, because they are often already in the forest.
+With a bound per item, the forest is smaller, and the search has to go on more often: the second reading of sentence (7) takes 0.8 seconds. The total up to the 10th reading remains lower on the hard sentences.
+The command \texttt{:next} can take longer than the table suggests, because it skips the readings that have the same box as a
+better one, and coordinated sentences have many of them. Exhaustive search is not in the table: it builds all its items before the first reading, and none after.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrrr}
+  \toprule
+  & \multicolumn{4}{c}{items built at reading} & seconds from\\
+  \cmidrule(lr){2-5}
+  & 1 & 2 & 3 & 10 & 1st to 10th\\
+  \midrule
+  \emph{best-first}\\
+  \quad sentence (1) & 58 & 68 & 83 & 121 & $<0.01$\\
+  \quad sentence (2) & 405 & 417 & 417 & 447 & $<0.01$\\
+  \quad sentence (3) & 308 & 490 & 490 & 798 & $<0.01$\\
+  \quad sentence (4) & 3\,999 & 3\,999 & 3\,999 & 7\,438 & 0.02\\
+  \quad sentence (5) & 325\,391 & 325\,391 & 325\,391 & 356\,158 & 13\\
+  \quad sentence (8) & 1\,052\,210 & 1\,052\,210 & 1\,052\,210 & 1\,323\,422 & 15\\
+  \midrule
+  \emph{A*}\\
+  \quad sentence (1) & 56 & 66 & 79 & 120 & $<0.01$\\
+  \quad sentence (2) & 257 & 338 & 374 & 413 & $<0.01$\\
+  \quad sentence (3) & 274 & 392 & 392 & 791 & $<0.01$\\
+  \quad sentence (4) & 385 & 385 & 397 & 1\,140 & $<0.01$\\
+  \quad sentence (5) & 87\,537 & 87\,537 & 87\,537 & 118\,280 & 0.9\\
+  \quad sentence (6) & 2\,545 & 2\,545 & 2\,545 & 3\,884 & 0.01\\
+  \quad sentence (7) & 351\,973 & 351\,973 & 351\,973 & 550\,199 & 16\\
+  \quad sentence (8) & 5\,400 & 5\,400 & 5\,412 & 9\,261 & 0.02\\
+  \midrule
+  \emph{A* per item}\\
+  \quad sentence (1) & 43 & 44 & 54 & 73 & $<0.01$\\
+  \quad sentence (2) & 133 & 150 & 175 & 236 & $<0.01$\\
+  \quad sentence (3) & 118 & 134 & 134 & 170 & $<0.01$\\
+  \quad sentence (4) & 201 & 201 & 204 & 249 & $<0.01$\\
+  \quad sentence (5) & 5\,367 & 5\,367 & 6\,832 & 9\,031 & 0.3\\
+  \quad sentence (6) & 500 & 500 & 500 & 644 & 0.02\\
+  \quad sentence (7) & 11\,131 & 17\,119 & 17\,119 & 26\,760 & 2.5\\
+  \quad sentence (8) & 494 & 494 & 497 & 656 & 0.02\\
+  \quad sentence (9) & 151\,851 & 151\,851 & 151\,851 & 152\,044 & 0.03\\
+  \bottomrule
+\end{tabular}
+\caption{The next readings on demand (Algorithm~\ref{alg:next}). A sentence is missing where Table~\ref{tab:search} has a dash.}
+\label{tab:next}
+\end{table}
+
+\paragraph{Correctness.} The two exhaustive algorithms are the reference. On 60
+sentences of the sample grammar, best-first and A* search return the same
+scores in the same order: for all the readings of 50 of them, which are then the same
+readings, and for the 60 best readings of the 10 others. Readings with
+the same score may come in a different order. The bound per item passes the same test, for the 60 sentences (50 with all their readings, the others with the 100 best) and for 72 trials with
+random weights. Sentence (9) is too long for the other strategies, so its result could not be checked.
+
+\paragraph{What makes a sentence hard.} All five strategies are exponential in the worst case. The number
+of items built by A* depends less on the length of the sentence than on the distance between $C$ and the score of
+the best reading. In sentence (4) the two are equal, 33.5, and the search goes almost straight to the goal. In
+sentence (6) they are 63 and 61, but in sentence (7) they are 46.5 and 39.5, and in sentence (5) 39 and 27.
+
+\paragraph{What the bound per item brings.} It helps where the distance is large: 16 times fewer items for sentence (5), and 32 times fewer for sentence (7).
+Most of the gain comes from computing a new assignment for each item. For sentence (5), this alone gives 7\,038 items, and the scope condition brings them down to
+5\,367. The time decreases less than the number of items, because each assignment is computed from scratch, and the easy sentences are a little slower. Updating the assignment of a smaller
+item should be faster.
+
+\paragraph{What is left.} The assignment of the remaining nodes can still contain cycles. This probably explains sentence (9), where most of the best assignments
+have several cycles between \emph{and} and \emph{a}. A bound without cycles would combine assignments with spanning trees.
+
+\begin{thebibliography}{}
+\raggedright
+\interlinepenalty=10000 % no page break inside an entry
+\bibitem[Abzianidze et~al.(2017)]{abzianidze17} Abzianidze, Lasha, Johannes Bjerva, Kilian Evang, Hessel Haagsma, Rik van Noord, Pierre Ludmann, Duc-Duy Nguyen, and Johan Bos. 2017. ``The Parallel Meaning Bank: Towards a Multilingual Corpus of Translations Annotated with Compositional Meaning Representations.'' In \emph{Proceedings of EACL 2017}, vol.~2, 242--247.
+\bibitem[Asher and Lascarides(2003)]{asher03} Asher, Nicholas, and Alex Lascarides. 2003. \emph{Logics of Conversation}. Cambridge: Cambridge University Press.
+\bibitem[Blackburn and Bos(2005)]{blackburn05} Blackburn, Patrick, and Johan Bos. 2005. \emph{Representation and Inference for Natural Language: A First Course in Computational Semantics}. Stanford: CSLI Publications.
+\bibitem[Bos(2003)]{bos03} Bos, Johan. 2003. ``Implementing the Binding and Accommodation Theory for Anaphora Resolution and Presupposition Projection.'' \emph{Computational Linguistics} 29 (2): 185--210.
+\bibitem[Bos(2008)]{bos08} Bos, Johan. 2008. ``Wide-Coverage Semantic Analysis with Boxer.'' In \emph{Semantics in Text Processing: STEP 2008 Conference Proceedings}, 277--286.
+\bibitem[Bos et~al.(1994)]{bos94} Bos, Johan, Elsbeth Mastenbroek, Scott McGlashan, Sebastian Millies, and Manfred Pinkal. 1994. ``A Compositional DRS-Based Formalism for NLP Applications.'' In \emph{Proceedings of the International Workshop on Computational Semantics}. Tilburg.
+\bibitem[de Groote(2006)]{degroote06} de Groote, Philippe. 2006. ``Towards a Montagovian Account of Dynamics.'' In \emph{Proceedings of Semantics and Linguistic Theory (SALT) 16}, 1--16.
+\bibitem[Geurts(1999)]{geurts99} Geurts, Bart. 1999. \emph{Presuppositions and Pronouns}. Amsterdam: Elsevier.
+\bibitem[Hepple(1996)]{hepple96} Hepple, Mark. 1996. ``A Compilation-Chart Method for Linear Categorial Deduction.'' In \emph{Proceedings of COLING 1996}, vol.~1, 537--542.
+\bibitem[Huang and Chiang(2005)]{huang05} Huang, Liang, and David Chiang. 2005. ``Better $k$-Best Parsing.'' In \emph{Proceedings of the Ninth International Workshop on Parsing Technology}, 53--64.
+\bibitem[Kamp and Reyle(1993)]{kamp93} Kamp, Hans, and Uwe Reyle. 1993. \emph{From Discourse to Logic}. Dordrecht: Kluwer.
+\bibitem[Klein and Manning(2003)]{klein03} Klein, Dan, and Christopher D. Manning. 2003. ``A* Parsing: Fast Exact Viterbi Parse Selection.'' In \emph{Proceedings of HLT-NAACL 2003}, 119--126.
+\bibitem[Knuth(1977)]{knuth77} Knuth, Donald E. 1977. ``A Generalization of Dijkstra's Algorithm.'' \emph{Information Processing Letters} 6 (1): 1--5.
+\bibitem[Kuhn(1955)]{kuhn55} Kuhn, Harold W. 1955. ``The Hungarian Method for the Assignment Problem.'' \emph{Naval Research Logistics Quarterly} 2 (1--2): 83--97.
+\bibitem[Muskens(1996)]{muskens96} Muskens, Reinhard. 1996. ``Combining Montague Semantics and Discourse Representation.'' \emph{Linguistics and Philosophy} 19 (2): 143--186.
+\bibitem[Pauls and Klein(2009)]{pauls09} Pauls, Adam, and Dan Klein. 2009. ``K-Best A* Parsing.'' In \emph{Proceedings of ACL-IJCNLP 2009}, 958--966.
+\bibitem[Pfenning and Elliott(1988)]{pfenning88} Pfenning, Frank, and Conal Elliott. 1988. ``Higher-Order Abstract Syntax.'' In \emph{Proceedings of PLDI 1988}, 199--208.
+\bibitem[van der Sandt(1992)]{vandersandt92} van der Sandt, Rob A. 1992. ``Presupposition Projection as Anaphora Resolution.'' \emph{Journal of Semantics} 9 (4): 333--377.
+\end{thebibliography}
+
+\end{document}

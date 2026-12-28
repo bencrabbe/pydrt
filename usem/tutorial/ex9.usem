@@ -1,0 +1,149 @@
+# Exercise 9: modifiers of verbs (see doc/tutorial.pdf).
+#   python -m usem usem/tutorial/ex9.usem
+
+# sentences denote boxes
+axiom d;
+
+define student = {"john", "mary"};
+define teacher = {"sue"};
+define lazy = {"john"};
+define red = {"waverley"};
+define fake = {"dummy"};
+define book = {"waverley", "ivanhoe"};
+define city = {"paris", "london"};
+define farmer = {"pedro"};
+define donkey = {"chiquita"};
+define owns = {("pedro", "chiquita")};
+# events: the first member of a relation is an event
+define sleep = {("e1", "john"), ("e2", "mary")};
+define smoke = {("e3", "john"), ("e4", "sue")};
+define leave = {("e5", "sue")};
+define read = {("e6", "john", "waverley"), ("e7", "john", "ivanhoe")};
+define feed = {("e8", "pedro", "chiquita"), ("e9", "pedro", "chiquita")};
+define quiet = {"e1", "mary"};
+define in = {("john", "paris"), ("waverley", "paris"),
+                  ("e1", "paris"), ("e6", "london"), ("e7", "london")};
+
+# ------------------------------------------------- exercise 1: names
+entry john[pos=PN] : e = "john";
+entry mary[pos=PN] : e = "mary";
+entry sue[pos=PN] : e = "sue";
+entry pedro[pos=PN] : e = "pedro";
+entry paris[pos=PN] : e = "paris";
+entry london[pos=PN] : e = "london";
+
+# -------------------- exercises 1 to 5: nouns, determiners, pronouns
+entry student[pos=N] : e -> d = (lambda (x) cond (student x));
+entry teacher[pos=N] : e -> d = (lambda (x) cond (teacher x));
+entry book[pos=N] : e -> d = (lambda (x) cond (book x));
+entry city[pos=N] : e -> d = (lambda (x) cond (city x));
+entry farmer[pos=N] : e -> d = (lambda (x) cond (farmer x));
+entry donkey[pos=N] : e -> d = (lambda (x) cond (donkey x));
+entry every[pos=DET] : (e -> d) -> (e -> d) -> d = (lambda (P Q) imp P Q);
+entry a[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry no[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) neg (new (lambda (x) merge (P x) (Q x))));
+entry it[pos=PRO, accom=no] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry he[pos=PRO, accom=no] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry she[pos=PRO, accom=no] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry him[pos=PRO, accom=no] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+
+# --------------- exercises 3 and 4: modifiers of nouns, coordination
+# a modifier adds its property M to the property P that it modifies
+define mod = (lambda (M P x) merge (P x) (M x));
+entry lazy[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (lazy x));
+entry red[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (red x));
+entry quiet[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (quiet x));
+# not intersective
+entry fake[pos=A, mod=yes] : (e -> d) -> e -> d =
+    (lambda (P x) merge (neg (P x)) (cond (fake x)));
+entry in[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (in x z)));
+# coordination of sentences, of verb phrases, of names
+entry and[pos=C, conj=s] : d -> d -> d = (lambda (K L) merge K L);
+entry and[pos=C, conj=vp] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (P Q x) merge (P x) (Q x));
+entry and[pos=C, conj=np] : e -> e -> (e -> d) -> d =
+    (lambda (x y P) merge (P x) (P y));
+
+# --------------------------------------------- exercise 6: definites
+entry the[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) merge (cond (x == coref)) (P x)) Q);
+
+# ------------------------ exercise 7: demonstratives and possessives
+entry this[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) merge (cond (x == coref)) (P x)) Q);
+entry his[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) pre (lambda (z) cond (z == coref))
+                                      (lambda (z) merge (P x) (cond (owns z x)))) Q);
+entry her[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) pre (lambda (z) cond (z == coref))
+                                      (lambda (z) merge (P x) (cond (owns z x)))) Q);
+
+# ------------------------------------ exercise 9: modifiers of verbs
+# a verb introduces an event; its last argument M is the place of its modifiers
+define event = (lambda (E) new (lambda (e) E e));
+entry sleeps[pos=V] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) event (M (lambda (e) cond (sleep e x))));
+entry smokes[pos=V] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) event (M (lambda (e) cond (smoke e x))));
+entry leaves[pos=V] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) event (M (lambda (e) cond (leave e x))));
+entry reads[pos=V] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) event (M (lambda (e) cond (read e x y))));
+entry feeds[pos=V] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) event (M (lambda (e) cond (feed e x y))));
+# the same modifiers, for events
+entry quietly[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (quiet e));
+entry in[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (in e z)));
+# negation is outside
+entry never[pos=NEG, neg=yes] : (e -> d) -> e -> d = (lambda (P x) neg (P x));
+
+# ------------------------------------------------------------ scores
+# a noun is the restrictor of the determiner just before it
+rule [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 3;
+# functors are close to their arguments
+rule [] -*-> [] = -0.5 * dist;
+# subject on the left, object on the right
+rule [pos=V] -0-> [] {dir=left} = 2;
+rule [pos=V] -1-> [] {dir=right} = 2;
+# case, when it is given, decides
+rule [pos=V] -0-> [case=nom] = 5;
+rule [pos=V] -1-> [case=acc] = 5;
+# surface scope, mildly
+rule [pos=DET] -1-> [pos=DET] {dir=right} = 1;
+# an adjective takes what follows it: another adjective, or the noun
+rule [pos=A] -0-> [pos=A] {dir=right, dist=1} = 4;
+rule [pos=A] -0-> [pos=N] {dir=right} = 3;
+rule [pos=DET] -0-> [pos=A] {dir=right, dist=1} = 4;
+# a modified noun gives its argument to the modifier
+rule [pos=N] -0-> [kind=hyp, mod=yes] = 3;
+# a noun with an adjective can be modified again
+rule [pos=A] -1-> [kind=hyp, mod=yes] {dir=right} = 5;
+# the object of a preposition is on its right, what it modifies on its left
+rule [pos=P] -0-> [] {dir=right} = 2;
+rule [pos=P] -1-> [] {dir=left} = 4;
+# a verb is not a restrictor
+rule [pos=DET] -0-> [pos=V] = -3;
+# conjuncts are on both sides of the conjunction
+rule [pos=C] -0-> [] {dir=left} = 2;
+rule [pos=C] -1-> [] {dir=right} = 2;
+# coordinated verbs share their subject
+rule [pos=V] -0-> [kind=hyp, binder=and, conj=vp] = 5;
+# a quantified noun phrase is outside the event
+rule [pos=V] -*-> [pos=DET] = -3;
+# a verb takes adverbs and prepositional phrases as its modifiers
+rule [pos=V] -*-> [pos=ADV] = 3;
+rule [pos=V] -*-> [pos=P, ev=yes] = 3;
+# in, for a noun, does not modify a verb phrase
+rule [pos=P, mod=yes] -1-> [pos=V] = -5;
+# negation is above the verb, and above the noun phrases that follow
+rule [pos=NEG] -0-> [pos=V] = 3;
+rule [pos=NEG] -0-> [pos=DET] {dir=right} = 7;
+rule [pos=V] -0-> [kind=hyp, neg=yes] = 4

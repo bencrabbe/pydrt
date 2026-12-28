@@ -1,0 +1,879 @@
+# A sample grammar for drterm, the REPL of usem: the content of all the exercises
+# of doc/tutorial.pdf, with a larger vocabulary and a blocks world. In order: the
+# model, the lexicon, the scoring rules.
+#
+#   python -m usem usem/sample.usem
+#
+# Sentences denote boxes (type d), verbs of action speak
+# about events (type v), and days are times (type i).
+# Tense is in the form of the verb, and in its feature tense:
+#   john reads a book      tense=present, the third person singular
+#   john read a book       tense=past
+#   john did not read      tense=base, after did, does, do and will
+# read, put and beat are written alike in the past, the base and the plural of the
+# present: they count as past, unless a feature says otherwise, as in
+#   all students read[tense=present] a book
+# owns and likes are states, without event: they take no adverb, place or time.
+#
+# Sentences to try (exercise numbers of the tutorial):
+#   :parse every student sleeps                                    (1)
+#   :parse no student smokes                                       (1)
+#   :parse every student reads a book                              (2)
+#   :parse a[case=acc] book every[case=nom] student reads          (2)
+#   :parse a student read a book
+#   :parse a man eats a cookie
+#   :parse all students read[tense=present] a book
+#   :parse everyone likes someone
+#   :parse mary does not like john
+#   :parse sue gave a letter to mary
+#   :parse john slept quietly in paris
+#   :parse the quick brown fox jumped over the lazy dog
+#   :parse every lazy student in paris sleeps                      (3)
+#   :parse john is in paris                                        (3)
+#   :parse sue likes a fake red book                               (3)
+#   :parse a teacher likes john and smokes                         (4)
+#   :parse john sleeps and sue smokes                              (4)
+#   :parse every farmer owns a donkey and feeds it[coref=.5]       (5)
+#   :parse no student likes the teacher                            (6)
+#   :parse every farmer feeds his[coref=.1] donkey                 (7)
+#   :parse every farmer who owns a donkey feeds it[coref=.6]       (8)
+#   :parse a student that sue likes sleeps                         (8)
+#   :parse john sleeps quietly in paris                            (9)
+#   :parse john never reads a book                                 (9)
+#   :parse john read a book on every weekday                       (10)
+#   :parse john did not sleep yesterday                            (10)
+#   :parse the teacher who likes john smoked quietly on monday     all
+# people and things:
+#   :parse john is not happy
+#   :parse mary is a clever student
+#   :parse sue is a former student
+#   :parse pedro is older than mary
+#   :parse sue gave mary a letter
+#   :parse john laughed loudly with mary
+#   :parse a woman with a dog wrote a letter
+#   :parse john will sleep tomorrow
+# colours of books and animals:
+#   :parse the red book is in paris
+#   :parse mary owns a green book
+#   :parse tom is a black cat
+#   :parse no cat is brown
+#   :parse every fox is red
+#   :parse a grey cat is an animal
+#   :parse the brown fox chased a white rabbit
+#   :parse a red fox chases a blue bird
+#   :parse the quick brown fox jumps over the lazy dog
+# the blocks world:
+#   :parse the green pyramid is on the red block
+#   :parse the green block is bigger than the red pyramid
+#   :parse the big red block supports a blue block
+#   :parse every small block is on the table
+#   :parse a pyramid is in the box
+#   :parse no pyramid is bigger than a block
+#   :parse the block that shrdlu pushed is heavy
+#   :parse every block that supports a pyramid is on the table
+#   :parse shrdlu put a pyramid in the box on monday
+#   :parse shrdlu will move the small block tomorrow
+# The truth value answers a yes/no question about the scene. A short text:
+#   :units clear
+#   :parse shrdlu put a pyramid in the box
+#   :parse it[coref=1.4] is blue            the pyramid: word 4 of pi1
+#   :merge (pi1, pi2)
+#
+# Discourse: coref=1.4 is node 4 of unit pi1, coref=.6 node 6 of the same sentence.
+#   :parse pedro owns a donkey              stored as pi1
+#   :parse it[coref=1.4] sleeps             pi2, open
+#   :merge (pi1, pi2)                       closed; also this[coref=1.4] donkey,
+#                                           the[coref=1.4] donkey, his[coref=1.1] donkey
+#   :units clear
+#   :parse sue left on monday               the past time is node 2
+#   :parse john slept[coref=1.2]            he slept when Sue left
+#   :merge (pi1, pi2)
+
+axiom d;
+
+# -------------------------------------- model: people, animals, things
+define student = {"john", "mary"};
+define teacher = {"sue"};
+define farmer = {"pedro"};
+define robot = {"shrdlu"};
+define man = {"john", "pedro"};
+define woman = {"mary", "sue"};
+define cat = {"tom", "felix"};
+define dog = {"rex"};
+define donkey = {"chiquita"};
+define horse = {"rosinante"};
+define fox = {"reynard", "fox2"};
+define rabbit = {"rabbit1", "rabbit2"};
+define bird = {"bird1", "bird2"};
+define person = {"john", "mary", "sue", "pedro"};
+define idiot = {"john"};
+define animal = {"tom", "felix", "rex", "chiquita", "rosinante", "reynard", "fox2", "rabbit1",
+                 "rabbit2", "bird1", "bird2"};
+define book = {"waverley", "ivanhoe", "emma"};
+define letter = {"letter1"};
+define cookie = {"cookie1", "cookie2"};
+define city = {"paris", "london"};
+define library = {"library1"};
+define garden = {"garden1"};
+
+# --------------------------------------------- model: the blocks world
+# After Winograd's SHRDLU. The robot has a table with this scene (p: pyramid):
+#
+#      green p2       red p7     blue b6
+#      red b1        green b3    red b5      box1 (white), with blue p4 inside
+#   ----------------------- table1 ---------------------------------------
+#
+define block = {"b1", "b3", "b5", "b6"};
+define pyramid = {"p2", "p4", "p7"};
+define box = {"box1"};
+define table = {"table1"};
+
+# --------------------------------------------------- model: properties
+# big and small are about objects of the scene. Size really depends on the noun
+# (a big pyramid may be a small object); here it is a property like the others.
+define big = {"b3", "b5", "b6", "box1", "table1"};
+define small = {"b1", "p2", "p4", "p7"};
+define red = {"waverley", "b1", "b5", "p7", "fox2", "bird1"};
+define green = {"b3", "p2", "emma"};
+define blue = {"b6", "p4", "ivanhoe", "bird2"};
+define white = {"box1", "letter1", "rabbit1", "rosinante"};
+define black = {"tom"};
+define brown = {"reynard", "rex", "rabbit2"};
+define grey = {"felix", "chiquita"};
+define heavy = {"b3", "b5", "table1", "waverley"};
+define lazy = {"john", "tom", "rex"};
+define happy = {"mary", "chiquita", "rex"};
+define sad = {"john"};
+define tired = {"john", "pedro"};
+define clever = {"mary", "sue", "shrdlu"};
+define old = {"sue", "waverley", "pedro"};
+define young = {"john", "mary"};
+define quiet = {"mary", "tom", "e1", "n1", "e12"};
+define loud = {"rex", "e14", "n7"};
+define slow = {"chiquita", "e11", "e6"};
+define quick = {"rex", "reynard", "e12"};
+define careful = {"sue", "e10", "e12"};
+# not intersective: the dummy looks like a book, and Sue was a student
+define fake = {"dummy"};
+define former = {"sue"};
+
+# ---------------------------------------------------- model: relations
+# places of individuals, and of events
+define in = {("john", "paris"), ("sue", "london"), ("waverley", "paris"),
+             ("ivanhoe", "library1"), ("mary", "library1"), ("chiquita", "garden1"),
+             ("rex", "garden1"), ("p4", "box1"), ("e31", "garden1"), ("e1", "paris"), ("n1", "paris"),
+             ("e6", "london"), ("e7", "library1"), ("e15", "garden1"), ("emma", "library1"),
+             ("reynard", "garden1"), ("rabbit1", "garden1")};
+define over = {("n10", "rex"), ("e25", "rex")};
+define on = {("b1", "table1"), ("b3", "table1"), ("b5", "table1"), ("box1", "table1"),
+             ("p2", "b1"), ("p7", "b3"), ("b6", "b5"), ("letter1", "table1")};
+define under = {("table1", "b1"), ("table1", "b3"), ("table1", "b5"), ("table1", "box1"),
+                ("b1", "p2"), ("b3", "p7"), ("b5", "b6"), ("table1", "letter1")};
+define behind = {("b5", "box1"), ("b3", "b1")};
+define beside = {("b1", "b3"), ("b3", "b1"), ("b3", "b5"), ("b5", "b3"), ("b5", "box1"),
+                 ("box1", "b5")};
+# with x z: x has z, or the event x takes place with z
+define with = {("mary", "ivanhoe"), ("pedro", "chiquita"), ("sue", "letter1"), ("e14", "mary"),
+               ("e7", "mary"), ("sue", "rex")};
+# bigger x y: x is bigger than y; the same for older
+define bigger = {("b5", "b3"), ("b5", "b6"), ("b5", "b1"), ("b5", "p7"), ("b5", "p2"),
+                 ("b5", "p4"), ("b3", "b6"), ("b3", "b1"), ("b3", "p7"), ("b3", "p2"),
+                 ("b3", "p4"), ("b6", "b1"), ("b6", "p7"), ("b6", "p2"), ("b6", "p4"),
+                 ("b1", "p7"), ("b1", "p2"), ("b1", "p4"), ("p7", "p2"), ("p7", "p4"),
+                 ("p2", "p4")};
+define older = {("pedro", "sue"), ("pedro", "john"), ("pedro", "mary"), ("sue", "john"),
+                ("sue", "mary"), ("john", "mary")};
+
+# ------------------------------------------------------- model: states
+define owns = {("pedro", "chiquita"), ("mary", "tom"), ("sue", "rex"), ("mary", "emma")};
+define likes = {("john", "mary"), ("sue", "john"), ("sue", "dummy"), ("mary", "waverley"),
+                ("chiquita", "pedro"), ("pedro", "chiquita"), ("mary", "shrdlu")};
+define loves = {("john", "mary"), ("mary", "tom"), ("tom", "mary")};
+define knows = {("john", "mary"), ("mary", "john"), ("john", "sue"), ("sue", "john"),
+                ("sue", "shrdlu")};
+define supports = {("table1", "b1"), ("table1", "b3"), ("table1", "b5"), ("table1", "box1"),
+                   ("b1", "p2"), ("b3", "p7"), ("b5", "b6"), ("table1", "letter1")};
+define holds = {("shrdlu", "p2")};
+# past states have relations of their own
+define owned = {("sue", "waverley"), ("john", "emma")};
+define liked = {("john", "waverley"), ("mary", "sue"), ("sue", "john")};
+define loved = {("sue", "pedro")};
+define knew = {("pedro", "sue"), ("sue", "pedro")};
+define supported = {("b1", "p4")};
+define held = {("shrdlu", "p4")};
+
+# ------------------------------------------------------- model: events
+# the first member of a relation is an event: e1, e2 ... are past, n1 ... present,
+# f1 ... future
+define sleep = {("e1", "john"), ("e2", "mary"), ("n1", "john"), ("n2", "chiquita"),
+                ("n9", "tom"), ("f1", "john")};
+define smoke = {("e3", "john"), ("e4", "sue"), ("n3", "sue"), ("n4", "mary")};
+define leave = {("e5", "sue"), ("f2", "mary")};
+define arrive = {("e16", "mary")};
+define laugh = {("e14", "john"), ("n7", "mary")};
+define work = {("e15", "pedro"), ("n8", "shrdlu")};
+define bark = {("e17", "rex")};
+define jump = {("e25", "reynard"), ("n10", "reynard")};
+define read = {("e6", "john", "waverley"), ("e7", "john", "ivanhoe"),
+               ("n5", "mary", "ivanhoe"), ("n16", "john", "waverley")};
+define write = {("e18", "sue", "letter1")};
+define feed = {("e8", "pedro", "chiquita"), ("e9", "pedro", "chiquita"),
+               ("n6", "pedro", "chiquita")};
+define see = {("e19", "mary", "shrdlu")};
+define chase = {("e26", "reynard", "rabbit1"), ("e27", "rex", "tom"), ("n11", "fox2", "bird2")};
+define grasp = {("e20", "shrdlu", "p2")};
+define lift = {("e12", "shrdlu", "p2")};
+define push = {("e11", "shrdlu", "b5"), ("e13", "john", "b3")};
+define drop = {("e21", "john", "p7")};
+define move = {("e22", "shrdlu", "b6"), ("f3", "shrdlu", "b1")};
+define give = {("e23", "sue", "mary", "letter1")};
+define eat = {("e28", "john", "cookie1"), ("n12", "pedro", "cookie2")};
+define buy = {("e29", "mary", "emma")};
+define beat = {("e30", "pedro", "chiquita"), ("n13", "pedro", "chiquita")};
+define walk = {("e31", "mary"), ("n14", "sue")};
+define run = {("e32", "rex"), ("n15", "rosinante")};
+define put = {("e10", "shrdlu", "p2"), ("e24", "shrdlu", "p4")};
+
+# -------------------------------------------------------- model: times
+define weekday = {"monday", "tuesday", "wednesday", "thursday"};
+define yesterday = "tuesday";
+define now = "wednesday";
+define tomorrow = "thursday";
+# lastdays is the period made of Monday and Tuesday
+define before = {("monday", "tuesday"), ("monday", "wednesday"), ("monday", "thursday"),
+                 ("tuesday", "wednesday"), ("tuesday", "thursday"), ("wednesday", "thursday"),
+                 ("lastdays", "wednesday"), ("lastdays", "thursday")};
+# at e t: the event e takes place during the time t
+define at = {("e1", "monday"), ("e2", "tuesday"), ("e3", "tuesday"), ("e4", "monday"),
+             ("e5", "monday"), ("e6", "monday"), ("e7", "tuesday"), ("e8", "monday"),
+             ("e9", "tuesday"), ("e10", "monday"), ("e11", "tuesday"), ("e12", "monday"),
+             ("e13", "tuesday"), ("e14", "tuesday"), ("e15", "monday"), ("e16", "tuesday"),
+             ("e17", "tuesday"), ("e18", "monday"), ("e19", "tuesday"), ("e20", "monday"),
+             ("e21", "tuesday"), ("e22", "tuesday"), ("e23", "tuesday"), ("e24", "monday"),
+             ("e25", "tuesday"), ("e26", "tuesday"), ("e27", "tuesday"), ("e1", "lastdays"),
+             ("e2", "lastdays"), ("e3", "lastdays"), ("e4", "lastdays"), ("e5", "lastdays"),
+             ("e6", "lastdays"), ("e7", "lastdays"), ("e8", "lastdays"), ("e9", "lastdays"),
+             ("e10", "lastdays"), ("e11", "lastdays"), ("e12", "lastdays"), ("e13", "lastdays"),
+             ("e14", "lastdays"), ("e15", "lastdays"), ("e16", "lastdays"), ("e17", "lastdays"),
+             ("e18", "lastdays"), ("e19", "lastdays"), ("e20", "lastdays"), ("e21", "lastdays"),
+             ("e22", "lastdays"), ("e23", "lastdays"), ("e24", "lastdays"), ("e25", "lastdays"),
+             ("e26", "lastdays"), ("e27", "lastdays"), ("n1", "wednesday"),
+             ("n10", "wednesday"), ("n11", "wednesday"), ("n2", "wednesday"),
+             ("n3", "wednesday"), ("n4", "wednesday"), ("n5", "wednesday"), ("n6", "wednesday"),
+             ("n7", "wednesday"), ("n8", "wednesday"), ("n9", "wednesday"), ("f1", "thursday"),
+             ("f2", "thursday"), ("f3", "thursday"),
+             ("e28", "tuesday"), ("e29", "monday"), ("e30", "tuesday"), ("e31", "monday"),
+             ("e32", "tuesday"), ("e28", "lastdays"), ("e29", "lastdays"),
+             ("e30", "lastdays"), ("e31", "lastdays"), ("e32", "lastdays"),
+             ("n12", "wednesday"), ("n13", "wednesday"), ("n14", "wednesday"),
+             ("n15", "wednesday"), ("n16", "wednesday")};
+
+# ---------------------------------------- nouns and determiners (1, 2)
+entry student[pos=N, num=sg] : e -> d = (lambda (x) cond (student x));
+entry teacher[pos=N, num=sg] : e -> d = (lambda (x) cond (teacher x));
+entry farmer[pos=N, num=sg] : e -> d = (lambda (x) cond (farmer x));
+entry robot[pos=N, num=sg] : e -> d = (lambda (x) cond (robot x));
+entry man[pos=N, num=sg] : e -> d = (lambda (x) cond (man x));
+entry woman[pos=N, num=sg] : e -> d = (lambda (x) cond (woman x));
+entry person[pos=N, num=sg] : e -> d = (lambda (x) cond (person x));
+entry idiot[pos=N, num=sg] : e -> d = (lambda (x) cond (idiot x));
+entry cat[pos=N, num=sg] : e -> d = (lambda (x) cond (cat x));
+entry dog[pos=N, num=sg] : e -> d = (lambda (x) cond (dog x));
+entry donkey[pos=N, num=sg] : e -> d = (lambda (x) cond (donkey x));
+entry horse[pos=N, num=sg] : e -> d = (lambda (x) cond (horse x));
+entry fox[pos=N, num=sg] : e -> d = (lambda (x) cond (fox x));
+entry rabbit[pos=N, num=sg] : e -> d = (lambda (x) cond (rabbit x));
+entry bird[pos=N, num=sg] : e -> d = (lambda (x) cond (bird x));
+entry animal[pos=N, num=sg] : e -> d = (lambda (x) cond (animal x));
+entry book[pos=N, num=sg] : e -> d = (lambda (x) cond (book x));
+entry cookie[pos=N, num=sg] : e -> d = (lambda (x) cond (cookie x));
+entry letter[pos=N, num=sg] : e -> d = (lambda (x) cond (letter x));
+entry city[pos=N, num=sg] : e -> d = (lambda (x) cond (city x));
+entry library[pos=N, num=sg] : e -> d = (lambda (x) cond (library x));
+entry garden[pos=N, num=sg] : e -> d = (lambda (x) cond (garden x));
+entry block[pos=N, num=sg] : e -> d = (lambda (x) cond (block x));
+entry pyramid[pos=N, num=sg] : e -> d = (lambda (x) cond (pyramid x));
+entry box[pos=N, num=sg] : e -> d = (lambda (x) cond (box x));
+entry table[pos=N, num=sg] : e -> d = (lambda (x) cond (table x));
+# plurals, after all, some, no, the
+entry students[pos=N, num=pl] : e -> d = (lambda (x) cond (student x));
+entry teachers[pos=N, num=pl] : e -> d = (lambda (x) cond (teacher x));
+entry farmers[pos=N, num=pl] : e -> d = (lambda (x) cond (farmer x));
+entry robots[pos=N, num=pl] : e -> d = (lambda (x) cond (robot x));
+entry men[pos=N, num=pl] : e -> d = (lambda (x) cond (man x));
+entry women[pos=N, num=pl] : e -> d = (lambda (x) cond (woman x));
+entry people[pos=N, num=pl] : e -> d = (lambda (x) cond (person x));
+entry idiots[pos=N, num=pl] : e -> d = (lambda (x) cond (idiot x));
+entry cats[pos=N, num=pl] : e -> d = (lambda (x) cond (cat x));
+entry dogs[pos=N, num=pl] : e -> d = (lambda (x) cond (dog x));
+entry donkeys[pos=N, num=pl] : e -> d = (lambda (x) cond (donkey x));
+entry horses[pos=N, num=pl] : e -> d = (lambda (x) cond (horse x));
+entry foxes[pos=N, num=pl] : e -> d = (lambda (x) cond (fox x));
+entry rabbits[pos=N, num=pl] : e -> d = (lambda (x) cond (rabbit x));
+entry birds[pos=N, num=pl] : e -> d = (lambda (x) cond (bird x));
+entry animals[pos=N, num=pl] : e -> d = (lambda (x) cond (animal x));
+entry books[pos=N, num=pl] : e -> d = (lambda (x) cond (book x));
+entry cookies[pos=N, num=pl] : e -> d = (lambda (x) cond (cookie x));
+entry letters[pos=N, num=pl] : e -> d = (lambda (x) cond (letter x));
+entry cities[pos=N, num=pl] : e -> d = (lambda (x) cond (city x));
+entry libraries[pos=N, num=pl] : e -> d = (lambda (x) cond (library x));
+entry gardens[pos=N, num=pl] : e -> d = (lambda (x) cond (garden x));
+entry blocks[pos=N, num=pl] : e -> d = (lambda (x) cond (block x));
+entry pyramids[pos=N, num=pl] : e -> d = (lambda (x) cond (pyramid x));
+entry boxes[pos=N, num=pl] : e -> d = (lambda (x) cond (box x));
+entry tables[pos=N, num=pl] : e -> d = (lambda (x) cond (table x));
+entry every[pos=DET, num=sg] : (e -> d) -> (e -> d) -> d = (lambda (P Q) imp P Q);
+entry each[pos=DET, num=sg] : (e -> d) -> (e -> d) -> d = (lambda (P Q) imp P Q);
+entry all[pos=DET, num=pl] : (e -> d) -> (e -> d) -> d = (lambda (P Q) imp P Q);
+entry a[pos=DET, num=sg] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry an[pos=DET, num=sg] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry some[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry no[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) neg (new (lambda (x) merge (P x) (Q x))));
+# quantified pronouns
+entry everyone[pos=QP, num=sg] : (e -> d) -> d = (lambda (Q) imp (lambda (x) cond (person x)) Q);
+entry everybody[pos=QP, num=sg] : (e -> d) -> d = (lambda (Q) imp (lambda (x) cond (person x)) Q);
+entry someone[pos=QP, num=sg] : (e -> d) -> d =
+    (lambda (Q) new (lambda (x) merge (cond (person x)) (Q x)));
+entry somebody[pos=QP, num=sg] : (e -> d) -> d =
+    (lambda (Q) new (lambda (x) merge (cond (person x)) (Q x)));
+entry nobody[pos=QP, num=sg] : (e -> d) -> d =
+    (lambda (Q) neg (new (lambda (x) merge (cond (person x)) (Q x))));
+
+# ----------------------------------------------------- verbs (1, 2, 9)
+# a modifier adds its property M to the property P that it modifies: P is a
+# property of individuals for the modifiers of nouns, of events for those of verbs
+define mod = (lambda (M P x) merge (P x) (M x));
+# a tense introduces the event and its time; the past presupposes the time, and the
+# future introduces a time after now
+define present = (lambda (E) new (lambda (e) mod (lambda (e) cond (at e now)) E e));
+define past =
+    (lambda (E) pre (lambda (t) merge (cond (t == coref)) (cond (before t now)))
+                    (lambda (t) new (lambda (e) mod (lambda (e) cond (at e t)) E e)));
+define future =
+    (lambda (E) new (lambda (t) merge (cond (before now t))
+                                      (new (lambda (e) mod (lambda (e) cond (at e t)) E e))));
+# states: present singular, present plural (also after does not), past
+entry owns[pos=V, num=sg] : e -> e -> d = (lambda (x y) cond (owns x y));
+entry own[pos=V, num=pl] : e -> e -> d = (lambda (x y) cond (owns x y));
+entry owned[pos=V] : e -> e -> d = (lambda (x y) cond (owned x y));
+entry likes[pos=V, num=sg] : e -> e -> d = (lambda (x y) cond (likes x y));
+entry like[pos=V, num=pl] : e -> e -> d = (lambda (x y) cond (likes x y));
+entry liked[pos=V] : e -> e -> d = (lambda (x y) cond (liked x y));
+entry loves[pos=V, num=sg] : e -> e -> d = (lambda (x y) cond (loves x y));
+entry love[pos=V, num=pl] : e -> e -> d = (lambda (x y) cond (loves x y));
+entry loved[pos=V] : e -> e -> d = (lambda (x y) cond (loved x y));
+entry knows[pos=V, num=sg] : e -> e -> d = (lambda (x y) cond (knows x y));
+entry know[pos=V, num=pl] : e -> e -> d = (lambda (x y) cond (knows x y));
+entry knew[pos=V] : e -> e -> d = (lambda (x y) cond (knew x y));
+entry supports[pos=V, num=sg] : e -> e -> d = (lambda (x y) cond (supports x y));
+entry support[pos=V, num=pl] : e -> e -> d = (lambda (x y) cond (supports x y));
+entry supported[pos=V] : e -> e -> d = (lambda (x y) cond (supported x y));
+entry holds[pos=V, num=sg] : e -> e -> d = (lambda (x y) cond (holds x y));
+entry hold[pos=V, num=pl] : e -> e -> d = (lambda (x y) cond (holds x y));
+entry held[pos=V] : e -> e -> d = (lambda (x y) cond (held x y));
+# actions, base forms: the event is the last argument, closed by did, does or will
+entry sleep[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (sleep e x));
+entry smoke[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (smoke e x));
+entry leave[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (leave e x));
+entry arrive[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (arrive e x));
+entry laugh[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (laugh e x));
+entry work[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (work e x));
+entry bark[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (bark e x));
+entry jump[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (jump e x));
+entry walk[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (walk e x));
+entry run[pos=V, tense=base] : e -> v -> d = (lambda (x e) cond (run e x));
+entry read[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (read e x y));
+entry write[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (write e x y));
+entry feed[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (feed e x y));
+entry see[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (see e x y));
+entry chase[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (chase e x y));
+entry grasp[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (grasp e x y));
+entry lift[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (lift e x y));
+entry push[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (push e x y));
+entry drop[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (drop e x y));
+entry move[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (move e x y));
+entry eat[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (eat e x y));
+entry buy[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (buy e x y));
+entry beat[pos=V, tense=base] : e -> e -> v -> d = (lambda (x y e) cond (beat e x y));
+# give mary a book, give a book to mary: the recipient, then the theme
+entry give[pos=V, args=3, verb=give, tense=base] : e -> e -> e -> v -> d = (lambda (x y z e) cond (give e x y z));
+entry to[pos=TO] : e -> e = (lambda (x) x);
+# put a block on the table: the place is a predicate P, true of the object y
+entry put[pos=V, args=3, verb=put, tense=base] : e -> e -> (e -> d) -> v -> d =
+    (lambda (x y P e) merge (cond (put e x y)) (P y));
+# actions, ordinary forms: reads, read, slept. The tense is inside. The last argument
+# M stands for the modifiers of the verb: slept quietly in paris; without any, M is
+# the identity.
+entry sleeps[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (sleep e x))));
+entry sleep[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (sleep e x))));
+entry slept[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (sleep e x))));
+entry smokes[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (smoke e x))));
+entry smoke[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (smoke e x))));
+entry smoked[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (smoke e x))));
+entry leaves[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (leave e x))));
+entry leave[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (leave e x))));
+entry left[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (leave e x))));
+entry arrives[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (arrive e x))));
+entry arrive[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (arrive e x))));
+entry arrived[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (arrive e x))));
+entry laughs[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (laugh e x))));
+entry laugh[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (laugh e x))));
+entry laughed[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (laugh e x))));
+entry works[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (work e x))));
+entry work[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (work e x))));
+entry worked[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (work e x))));
+entry barks[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (bark e x))));
+entry bark[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (bark e x))));
+entry barked[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (bark e x))));
+entry jumps[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (jump e x))));
+entry jump[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (jump e x))));
+entry jumped[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (jump e x))));
+entry walks[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (walk e x))));
+entry walk[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (walk e x))));
+entry walked[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (walk e x))));
+entry runs[pos=V, tense=present, num=sg] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (run e x))));
+entry run[pos=V, tense=present, num=pl] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) present (M (lambda (e) cond (run e x))));
+entry ran[pos=V, tense=past] : e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x M) past (M (lambda (e) cond (run e x))));
+entry reads[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (read e x y))));
+entry read[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (read e x y))));
+entry read[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (read e x y))));
+entry writes[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (write e x y))));
+entry write[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (write e x y))));
+entry wrote[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (write e x y))));
+entry feeds[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (feed e x y))));
+entry feed[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (feed e x y))));
+entry fed[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (feed e x y))));
+entry sees[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (see e x y))));
+entry see[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (see e x y))));
+entry saw[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (see e x y))));
+entry chases[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (chase e x y))));
+entry chase[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (chase e x y))));
+entry chased[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (chase e x y))));
+entry grasps[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (grasp e x y))));
+entry grasp[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (grasp e x y))));
+entry grasped[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (grasp e x y))));
+entry lifts[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (lift e x y))));
+entry lift[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (lift e x y))));
+entry lifted[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (lift e x y))));
+entry pushs[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (push e x y))));
+entry push[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (push e x y))));
+entry pushed[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (push e x y))));
+entry drops[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (drop e x y))));
+entry drop[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (drop e x y))));
+entry dropped[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (drop e x y))));
+entry moves[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (move e x y))));
+entry move[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (move e x y))));
+entry moved[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (move e x y))));
+entry eats[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (eat e x y))));
+entry eat[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (eat e x y))));
+entry ate[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (eat e x y))));
+entry buys[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (buy e x y))));
+entry buy[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (buy e x y))));
+entry bought[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (buy e x y))));
+entry beats[pos=V, tense=present, num=sg] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (beat e x y))));
+entry beat[pos=V, tense=present, num=pl] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) present (M (lambda (e) cond (beat e x y))));
+entry beat[pos=V, tense=past] : e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y M) past (M (lambda (e) cond (beat e x y))));
+entry gives[pos=V, args=3, verb=give, tense=present, num=sg] : e -> e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y z M) present (M (lambda (e) cond (give e x y z))));
+entry give[pos=V, args=3, verb=give, tense=present, num=pl] : e -> e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y z M) present (M (lambda (e) cond (give e x y z))));
+entry gave[pos=V, args=3, verb=give, tense=past] : e -> e -> e -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y z M) past (M (lambda (e) cond (give e x y z))));
+entry puts[pos=V, args=3, verb=put, tense=present, num=sg] : e -> e -> (e -> d) -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y P M) present (M (lambda (e) merge (cond (put e x y)) (P y))));
+entry put[pos=V, args=3, verb=put, tense=present, num=pl] : e -> e -> (e -> d) -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y P M) present (M (lambda (e) merge (cond (put e x y)) (P y))));
+entry put[pos=V, args=3, verb=put, tense=past] : e -> e -> (e -> d) -> ((v -> d) -> v -> d) -> d =
+    (lambda (x y P M) past (M (lambda (e) merge (cond (put e x y)) (P y))));
+
+# ---------------------------------------------- modifiers of nouns (3)
+# attributive and predicative uses
+entry big[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (big x));
+entry big[pos=A, use=pred] : e -> d = (lambda (x) cond (big x));
+entry small[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (small x));
+entry small[pos=A, use=pred] : e -> d = (lambda (x) cond (small x));
+entry red[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (red x));
+entry red[pos=A, use=pred] : e -> d = (lambda (x) cond (red x));
+entry green[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (green x));
+entry green[pos=A, use=pred] : e -> d = (lambda (x) cond (green x));
+entry blue[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (blue x));
+entry blue[pos=A, use=pred] : e -> d = (lambda (x) cond (blue x));
+entry white[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (white x));
+entry white[pos=A, use=pred] : e -> d = (lambda (x) cond (white x));
+entry black[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (black x));
+entry black[pos=A, use=pred] : e -> d = (lambda (x) cond (black x));
+entry brown[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (brown x));
+entry brown[pos=A, use=pred] : e -> d = (lambda (x) cond (brown x));
+entry grey[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (grey x));
+entry grey[pos=A, use=pred] : e -> d = (lambda (x) cond (grey x));
+entry quick[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (quick x));
+entry quick[pos=A, use=pred] : e -> d = (lambda (x) cond (quick x));
+entry slow[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (slow x));
+entry slow[pos=A, use=pred] : e -> d = (lambda (x) cond (slow x));
+entry heavy[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (heavy x));
+entry heavy[pos=A, use=pred] : e -> d = (lambda (x) cond (heavy x));
+entry lazy[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (lazy x));
+entry lazy[pos=A, use=pred] : e -> d = (lambda (x) cond (lazy x));
+entry happy[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (happy x));
+entry happy[pos=A, use=pred] : e -> d = (lambda (x) cond (happy x));
+entry sad[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (sad x));
+entry sad[pos=A, use=pred] : e -> d = (lambda (x) cond (sad x));
+entry tired[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (tired x));
+entry tired[pos=A, use=pred] : e -> d = (lambda (x) cond (tired x));
+entry clever[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (clever x));
+entry clever[pos=A, use=pred] : e -> d = (lambda (x) cond (clever x));
+entry old[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (old x));
+entry old[pos=A, use=pred] : e -> d = (lambda (x) cond (old x));
+entry young[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (young x));
+entry young[pos=A, use=pred] : e -> d = (lambda (x) cond (young x));
+entry quiet[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (quiet x));
+entry quiet[pos=A, use=pred] : e -> d = (lambda (x) cond (quiet x));
+entry loud[pos=A, mod=yes] : (e -> d) -> e -> d = mod (lambda (x) cond (loud x));
+entry loud[pos=A, use=pred] : e -> d = (lambda (x) cond (loud x));
+entry in[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (in x z)));
+entry in[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (in x z));
+entry on[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (on x z)));
+entry on[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (on x z));
+entry under[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (under x z)));
+entry under[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (under x z));
+entry behind[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (behind x z)));
+entry behind[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (behind x z));
+entry beside[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (beside x z)));
+entry beside[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (beside x z));
+entry with[pos=P, mod=yes] : e -> (e -> d) -> e -> d =
+    (lambda (z) mod (lambda (x) cond (with x z)));
+entry with[pos=P, use=pred] : e -> e -> d = (lambda (z x) cond (with x z));
+# comparatives: bigger than the box
+entry bigger[pos=CMP, use=pred] : e -> e -> d = (lambda (z x) cond (bigger x z));
+entry smaller[pos=CMP, use=pred] : e -> e -> d = (lambda (z x) cond (bigger z x));
+entry older[pos=CMP, use=pred] : e -> e -> d = (lambda (z x) cond (older x z));
+entry younger[pos=CMP, use=pred] : e -> e -> d = (lambda (z x) cond (older z x));
+entry than[pos=THAN] : e -> e = (lambda (x) x);
+# the copula, before a predicate (is lazy, is on the table) or a noun phrase
+# (is a student, is the robot)
+entry is[pos=COP] : (e -> d) -> e -> d = (lambda (P x) P x);
+entry is[pos=COP, eq=yes] : e -> e -> d = (lambda (y x) cond (x == y));
+entry are[pos=COP] : (e -> d) -> e -> d = (lambda (P x) P x);
+# not intersective
+entry fake[pos=A, mod=yes] : (e -> d) -> e -> d =
+    (lambda (P x) merge (neg (P x)) (cond (fake x)));
+entry former[pos=A, mod=yes] : (e -> d) -> e -> d =
+    (lambda (P x) merge (neg (P x)) (cond (former x)));
+
+# ---------------------------------------------------- coordination (4)
+# of sentences, of verb phrases, of names
+entry and[pos=C, conj=s] : d -> d -> d = (lambda (K L) merge K L);
+entry and[pos=C, conj=vp] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (P Q x) merge (P x) (Q x));
+entry and[pos=C, conj=np] : e -> e -> (e -> d) -> d =
+    (lambda (x y P) merge (P x) (P y));
+
+# ------------------------------------- referring expressions (5, 6, 7)
+# They all presuppose a referent. It is identified with the antecedent given by
+# coref, or accommodated, unless accom=no.
+# pronouns: no description
+entry it[pos=PRO, num=sg, accom=no] : (e -> d) -> d = (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry he[pos=PRO, num=sg, accom=no] : (e -> d) -> d = (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry she[pos=PRO, num=sg, accom=no] : (e -> d) -> d = (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry him[pos=PRO, num=sg, accom=no] : (e -> d) -> d = (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+entry her[pos=PRO, num=sg, accom=no] : (e -> d) -> d = (lambda (Q) pre (lambda (x) cond (x == coref)) Q);
+# names and definites: a description
+entry john[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "john"))) Q);
+entry mary[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "mary"))) Q);
+entry sue[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "sue"))) Q);
+entry pedro[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "pedro"))) Q);
+entry shrdlu[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "shrdlu"))) Q);
+entry tom[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "tom"))) Q);
+entry felix[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "felix"))) Q);
+entry rex[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "rex"))) Q);
+entry reynard[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "reynard"))) Q);
+entry rosinante[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "rosinante"))) Q);
+entry paris[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "paris"))) Q);
+entry london[pos=PN, num=sg] : (e -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "london"))) Q);
+entry the[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) merge (cond (x == coref)) (P x)) Q);
+# demonstratives: a description, and an antecedent is needed
+entry this[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) merge (cond (x == coref)) (P x)) Q);
+# possessives: coref is the antecedent of the possessor z
+entry his[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) pre (lambda (z) cond (z == coref))
+                                      (lambda (z) merge (P x) (cond (owns z x)))) Q);
+entry her[pos=DET, accom=no] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) pre (lambda (x) pre (lambda (z) cond (z == coref))
+                                      (lambda (z) merge (P x) (cond (owns z x)))) Q);
+
+# ------------------------------------------------ relative clauses (8)
+entry who[pos=REL, rel=yes] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (R P x) merge (P x) (R x));
+entry that[pos=REL, rel=yes] : (e -> d) -> (e -> d) -> e -> d =
+    (lambda (R P x) merge (P x) (R x));
+
+# ------------------------------------------ modifiers of verbs (9, 10)
+# the same operation mod, for properties of events
+entry quietly[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (quiet e));
+entry loudly[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (loud e));
+entry slowly[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (slow e));
+entry quickly[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (quick e));
+entry carefully[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (careful e));
+entry yesterday[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (at e yesterday));
+entry today[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (at e now));
+entry tomorrow[pos=ADV] : (v -> d) -> v -> d = mod (lambda (e) cond (at e tomorrow));
+entry in[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (in e z)));
+entry under[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (under e z)));
+entry behind[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (behind e z)));
+entry beside[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (beside e z)));
+entry over[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (over e z)));
+entry with[pos=P, ev=yes] : e -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (with e z)));
+# times have a type of their own, i: on monday, on every weekday
+entry on[pos=P, ev=yes] : i -> (v -> d) -> v -> d =
+    (lambda (z) mod (lambda (e) cond (at e z)));
+entry monday[pos=PN] : (i -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "monday"))) Q);
+entry tuesday[pos=PN] : (i -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "tuesday"))) Q);
+entry wednesday[pos=PN] : (i -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "wednesday"))) Q);
+entry thursday[pos=PN] : (i -> d) -> d =
+    (lambda (Q) pre (lambda (x) merge (cond (x == coref)) (cond (x == "thursday"))) Q);
+entry weekday[pos=N] : i -> d = (lambda (x) cond (weekday x));
+entry every[pos=DET, time=yes] : (i -> d) -> (i -> d) -> d = (lambda (P Q) imp P Q);
+entry a[pos=DET, time=yes] : (i -> d) -> (i -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry no[pos=DET, time=yes] : (i -> d) -> (i -> d) -> d =
+    (lambda (P Q) neg (new (lambda (x) merge (P x) (Q x))));
+
+# ------------------------------------------ tense and negation (9, 10)
+# the auxiliaries take the base form that follows them
+entry did[pos=T, aux=yes] : (v -> d) -> d = (lambda (E) past E);
+entry does[pos=T, aux=yes] : (v -> d) -> d = (lambda (E) present E);
+entry do[pos=T, aux=yes] : (v -> d) -> d = (lambda (E) present E);
+entry will[pos=T, aux=yes] : (v -> d) -> d = (lambda (E) future E);
+# with a state, does adds nothing: mary does not like john
+entry does[pos=AUX] : (e -> d) -> e -> d = (lambda (P x) P x);
+entry do[pos=AUX] : (e -> d) -> e -> d = (lambda (P x) P x);
+# negation is outside the event
+entry not[pos=NEG, neg=yes] : (e -> d) -> e -> d = (lambda (P x) neg (P x));
+entry never[pos=NEG, neg=yes] : (e -> d) -> e -> d = (lambda (P x) neg (P x));
+
+# ============================================================== scoring rules
+# A rule  [HEAD] -SLOT-> [DEP] {ARC} = W  adds W to every arc HEAD -SLOT-> DEP
+# that matches. The score of a reading is the sum over its arcs.
+#   - HEAD, DEP: feature patterns on nodes; [] matches any node
+#   - SLOT: a number, or * for any slot
+#   - ARC (optional): dir = left | right | same (the side of the dependent,
+#     relative to the head), dist = the distance between their positions
+#   - ?x is a variable shared within the rule
+#   - W: a number, or an expression over dist (-dist, -log(dist), ...)
+# Hypotheses (kind=hyp) take the position of their binder, and inherit its
+# features (mod, rel, case, ...); bslot is the binder's slot that discharges them
+# (0: restrictor, 1: scope, for a determiner).
+# Use :set arcs why to see which rules fire on each arc.
+
+# ------------------------------------------------------------------ locality
+# functors are close to their arguments
+rule [] -*-> [] = -0.5 * dist;
+
+# ------------------------------------------------- noun phrases (1, 2)
+# a noun is the restrictor of the determiner just before it
+rule [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 3;
+# a determiner's restrictor is not a verb, nor a predicate
+rule [pos=DET] -0-> [pos=V] = -3;
+rule [pos=DET] -0-> [pos=COP] = -3;
+rule [pos=DET] -0-> [use=pred] = -3;
+# and a noun is not a scope
+rule [pos=DET] -1-> [pos=N] = -3;
+
+# --------------------------------------- verbs and their arguments (2)
+# subject on the left, objects on the right
+rule [pos=V] -0-> [] {dir=left} = 2;
+rule [pos=V] -1-> [] {dir=right} = 2;
+# agreement in number, for the words that have one
+rule [pos=V, num=?n] -0-> [num=?n] = 1;
+rule [pos=V, num=sg] -0-> [num=pl] = -2;
+rule [pos=V, num=pl] -0-> [num=sg] = -2;
+rule [pos=DET, num=?n] -0-> [num=?n] = 1;
+# read is a past, unless a feature says otherwise
+rule [pos=V, tense=past] -0-> [] = 2;
+# case, when it is given, decides
+rule [pos=V] -0-> [case=nom] = 5;
+rule [pos=V] -1-> [case=acc] = 5;
+rule [pos=V] -0-> [case=acc] = -5;
+rule [pos=V] -1-> [case=nom] = -5;
+# the recipient comes before the theme (give mary a book)
+rule [pos=V] -2-> [] {dir=right} = 1;
+rule [verb=give] -2-> [] {dir=right} = 0.5 * dist;
+# give a book to mary
+rule [verb=give] -1-> [pos=TO] = 8;
+rule [pos=TO] -0-> [] {dir=right} = 2;
+# put something somewhere: the place is a predicate, about the object
+rule [verb=put] -2-> [pos=P, use=pred] {dir=right} = 4;
+rule [pos=P, use=pred] -1-> [kind=hyp, verb=put] = 3;
+
+# ----------------------------------------------------------- scope (2)
+# surface scope, mildly
+rule [pos=DET] -1-> [pos=DET] {dir=right} = 1;
+
+# ---------------------------------------------- modifiers of nouns (3)
+# an adjective takes what follows it: another adjective, or the noun
+rule [pos=A] -0-> [pos=A] {dir=right, dist=1} = 4;
+rule [pos=A] -0-> [pos=N] {dir=right} = 3;
+rule [pos=DET] -0-> [pos=A] {dir=right, dist=1} = 4;
+# a modified noun gives its argument to the modifier
+rule [pos=N] -0-> [kind=hyp, mod=yes] = 3;
+# a noun with an adjective can be modified again
+rule [pos=A] -1-> [kind=hyp, mod=yes] {dir=right} = 5;
+# the object of a preposition is on its right, what it modifies on its left
+rule [pos=P] -0-> [] {dir=right} = 2;
+rule [pos=P] -1-> [] {dir=left} = 4;
+# the subject of the copula is on its left, the predicate on its right
+rule [pos=COP] -0-> [] {dir=right} = 2;
+rule [pos=COP] -1-> [] {dir=left} = 2;
+rule [pos=A, use=pred] -0-> [kind=hyp, binder=is] = 3;
+rule [pos=P, use=pred] -1-> [kind=hyp, binder=is] = 3;
+rule [pos=CMP] -1-> [kind=hyp, binder=is] = 3;
+# bigger than: than is just after the comparative, and just before its noun phrase
+rule [pos=CMP] -0-> [pos=THAN] {dir=right, dist=1} = 4;
+rule [pos=THAN] -0-> [] {dir=right} = 2;
+
+# ---------------------------------------------------- coordination (4)
+# conjuncts are on both sides of the conjunction
+rule [pos=C] -0-> [] {dir=left} = 2;
+rule [pos=C] -1-> [] {dir=right} = 2;
+# coordinated verbs share their subject
+rule [pos=V] -0-> [kind=hyp, binder=and, conj=vp] = 5;
+
+# ------------------------------------------------ relative clauses (8)
+# a determiner takes the relative pronoun, which takes the noun before it
+rule [pos=DET] -0-> [pos=REL] {dir=right} = 3;
+rule [pos=REL] -1-> [pos=N] {dir=left, dist=1} = 4;
+rule [pos=N] -0-> [kind=hyp, rel=yes, bslot=1] {dir=right, dist=1} = 3;
+# the clause follows; its gap is the subject of the verb next to the relative
+# pronoun, or else the object
+rule [pos=REL] -0-> [] {dir=right} = 2;
+rule [pos=V] -0-> [kind=hyp, rel=yes, bslot=0] {dir=left, dist=1} = 2;
+rule [pos=V] -1-> [kind=hyp, rel=yes, bslot=0] {dir=left} = 3;
+
+# -------------------------------------------- events and tense (9, 10)
+# the auxiliary takes the verb, or its modifiers, and not a quantified noun phrase
+rule [pos=T] -0-> [pos=V] = 3;
+rule [pos=T] -0-> [pos=ADV] = 3;
+rule [pos=T] -0-> [pos=P] = 3;
+rule [pos=T] -0-> [pos=DET] = -3;
+rule [pos=T, aux=yes] -0-> [] {dir=right} = 2;
+# a verb gives its event to the preposition
+rule [pos=V] -2-> [kind=hyp, ev=yes] = 3;
+rule [pos=V, args=3] -3-> [kind=hyp, ev=yes] = 3;
+# a quantified noun phrase is outside the event
+rule [pos=V] -*-> [pos=DET] = -3;
+# a verb takes adverbs and prepositional phrases as its modifiers
+rule [pos=V] -*-> [pos=ADV] = 3;
+rule [pos=V] -*-> [pos=P, ev=yes] = 3;
+# in, for a noun, does not modify a verb phrase
+rule [pos=P, mod=yes] -1-> [pos=T] = -5;
+rule [pos=P, mod=yes] -1-> [pos=V] = -5;
+
+# ---------------------------------------------------- negation (9, 10)
+# negation is above the tense, and above the noun phrases that follow
+rule [pos=NEG] -0-> [pos=T] = 3;
+rule [pos=NEG] -0-> [aux=yes] {dir=left, dist=1} = 3;
+rule [pos=NEG] -0-> [use=pred] {dir=right} = 3;
+rule [use=pred] -*-> [kind=hyp, neg=yes] = 3;
+rule [pos=NEG] -0-> [pos=DET] {dir=right} = 7;
+rule [pos=V] -0-> [kind=hyp, neg=yes] = 4

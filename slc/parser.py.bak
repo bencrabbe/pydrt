@@ -1,0 +1,171 @@
+"""A small recursive-descent parser for a readable concrete syntax.
+
+    e ::= \\x[:T]. e | let x = e in e | if e then e else e
+        | e == e | e < e | e + e | e - e | e * e
+        | e e                       (application, left associative)
+        | x | 123 | true | false | (e)
+    T ::= Int | Bool | T -> T | (T)  (arrow is right associative)
+
+`λ` may be used instead of `\\`.
+"""
+from __future__ import annotations
+import re
+
+from .syntax import (Term, Var, Lam, App, IntLit, BoolLit, If, Let, Prim,
+                     Type, TInt, TBool, TArrow)
+
+
+class ParseError(Exception):
+    pass
+
+
+_TOKEN = re.compile(r"\s*(->|==|\d+|[A-Za-z_][A-Za-z0-9_']*|[\\λ.:()=+\-*<])")
+KEYWORDS = {"let", "in", "if", "then", "else", "true", "false"}
+
+
+def tokenize(src: str) -> list[str]:
+    tokens, pos = [], 0
+    src = src.rstrip()
+    while pos < len(src):
+        m = _TOKEN.match(src, pos)
+        if not m:
+            raise ParseError(f"unexpected character {src[pos:].strip()[:1]!r} at {pos}")
+        tokens.append("\\" if m.group(1) == "λ" else m.group(1))
+        pos = m.end()
+    return tokens
+
+
+class Parser:
+    def __init__(self, src: str):
+        self.tokens = tokenize(src)
+        self.i = 0
+
+    # -- helpers
+    def peek(self):
+        return self.tokens[self.i] if self.i < len(self.tokens) else None
+
+    def next(self):
+        tok = self.peek()
+        if tok is None:
+            raise ParseError("unexpected end of input")
+        self.i += 1
+        return tok
+
+    def expect(self, tok):
+        got = self.next()
+        if got != tok:
+            raise ParseError(f"expected {tok!r}, got {got!r}")
+
+    def ident(self):
+        tok = self.next()
+        if not re.match(r"[A-Za-z_]", tok) or tok in KEYWORDS:
+            raise ParseError(f"expected a variable name, got {tok!r}")
+        return tok
+
+    # -- terms
+    def parse(self) -> Term:
+        term = self.expr()
+        if self.peek() is not None:
+            raise ParseError(f"unexpected {self.peek()!r}")
+        return term
+
+    def expr(self) -> Term:
+        tok = self.peek()
+        if tok == "\\":
+            self.next()
+            x = self.ident()
+            ty = None
+            if self.peek() == ":":
+                self.next()
+                ty = self.type_()
+            self.expect(".")
+            return Lam(x, self.expr(), ty)
+        if tok == "let":
+            self.next()
+            x = self.ident()
+            self.expect("=")
+            value = self.expr()
+            self.expect("in")
+            return Let(x, value, self.expr())
+        if tok == "if":
+            self.next()
+            c = self.expr()
+            self.expect("then")
+            t = self.expr()
+            self.expect("else")
+            return If(c, t, self.expr())
+        return self.comparison()
+
+    def comparison(self) -> Term:
+        left = self.additive()
+        if self.peek() in ("==", "<"):
+            op = self.next()
+            return Prim(op, left, self.additive())
+        return left
+
+    def additive(self) -> Term:
+        left = self.multiplicative()
+        while self.peek() in ("+", "-"):
+            op = self.next()
+            left = Prim(op, left, self.multiplicative())
+        return left
+
+    def multiplicative(self) -> Term:
+        left = self.application()
+        while self.peek() == "*":
+            self.next()
+            left = Prim("*", left, self.application())
+        return left
+
+    def application(self) -> Term:
+        fun = self.atom()
+        while self._starts_atom(self.peek()) or self.peek() in ("\\", "let", "if"):
+            # a trailing lambda/let/if extends as far right as possible
+            arg = self.expr() if self.peek() in ("\\", "let", "if") else self.atom()
+            fun = App(fun, arg)
+        return fun
+
+    @staticmethod
+    def _starts_atom(tok) -> bool:
+        return tok is not None and (tok == "(" or tok.isdigit()
+                                    or (re.match(r"[A-Za-z_]", tok) and tok not in KEYWORDS - {"true", "false"}))
+
+    def atom(self) -> Term:
+        tok = self.next()
+        if tok == "(":
+            e = self.expr()
+            self.expect(")")
+            return e
+        if tok.isdigit():
+            return IntLit(int(tok))
+        if tok == "true":
+            return BoolLit(True)
+        if tok == "false":
+            return BoolLit(False)
+        if re.match(r"[A-Za-z_]", tok) and tok not in KEYWORDS:
+            return Var(tok)
+        raise ParseError(f"unexpected {tok!r}")
+
+    # -- types
+    def type_(self) -> Type:
+        left = self.type_atom()
+        if self.peek() == "->":
+            self.next()
+            return TArrow(left, self.type_())
+        return left
+
+    def type_atom(self) -> Type:
+        tok = self.next()
+        if tok == "Int":
+            return TInt()
+        if tok == "Bool":
+            return TBool()
+        if tok == "(":
+            t = self.type_()
+            self.expect(")")
+            return t
+        raise ParseError(f"expected a type, got {tok!r}")
+
+
+def parse(src: str) -> Term:
+    return Parser(src).parse()

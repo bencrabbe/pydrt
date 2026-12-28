@@ -1,0 +1,7 @@
+# Stage 1 without labels: nothing says who reads whom, so with no word
+# order "john reads mary" gets both readings.
+define read = {("john", "mary")};
+
+john : e = "john";
+mary : e = "mary";
+reads : e -> e -> t = (lambda (y x) read x y)

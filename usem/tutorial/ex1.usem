@@ -1,0 +1,29 @@
+# Exercise 1: names, intransitive verbs and determiners (see doc/tutorial.pdf).
+#   python -m usem usem/tutorial/ex1.usem
+
+# sentences denote boxes
+axiom d;
+
+# ------------------------------------------------------------- model
+define student = {"john", "mary"};
+define teacher = {"sue"};
+define sleeps = {"john", "mary", "sue"};
+define smokes = {"sue", "mary"};
+
+# --------- exercise 1: names, intransitive verbs, nouns, determiners
+entry john[pos=PN] : e = "john";
+entry mary[pos=PN] : e = "mary";
+entry sue[pos=PN] : e = "sue";
+entry sleeps[pos=V] : e -> d = (lambda (x) cond (sleeps x));
+entry smokes[pos=V] : e -> d = (lambda (x) cond (smokes x));
+entry student[pos=N] : e -> d = (lambda (x) cond (student x));
+entry teacher[pos=N] : e -> d = (lambda (x) cond (teacher x));
+entry every[pos=DET] : (e -> d) -> (e -> d) -> d = (lambda (P Q) imp P Q);
+entry a[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) new (lambda (x) merge (P x) (Q x)));
+entry no[pos=DET] : (e -> d) -> (e -> d) -> d =
+    (lambda (P Q) neg (new (lambda (x) merge (P x) (Q x))));
+
+# ------------------------------------------------------------ scores
+# a noun is the restrictor of the determiner just before it
+rule [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 3

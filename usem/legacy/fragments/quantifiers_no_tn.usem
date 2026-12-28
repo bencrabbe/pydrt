@@ -1,0 +1,17 @@
+# Stage 2 without the t_n label: a noun has the type of a verb phrase
+# (e -> t), so it can also be a nuclear scope, and the restrictor can be
+# built from the verb: extra, unwanted readings.
+
+define student = {"john", "mary"};
+define book = {"waverley", "ivanhoe"};
+define read = {("john", "waverley"), ("mary", "ivanhoe")};   # read x y: x read y
+
+every : (e_s -> t) -> (e_s -> t) -> t =
+    (lambda (P Q) forall (lambda (x) implies (P x) (Q x)));
+a : (e_o -> t) -> (e_o -> t) -> t =
+    (lambda (P Q) exists (lambda (y) and (P y) (Q y)));
+student : e_s -> t = student;
+book : e_o -> t = book;
+read : e_o -> e_s -> t = (lambda (y x) read x y);
+john : e_s = "john";
+waverley : e_o = "waverley"

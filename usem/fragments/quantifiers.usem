@@ -1,0 +1,37 @@
+# every student read a book: the worked example of doc/usem.tex.
+#   python -m usem usem/fragments/quantifiers.usem
+#   drterm> :parse every student read a book
+
+# ---- the model
+define student = {"john", "mary"};
+define book = {"waverley", "ivanhoe"};
+define read = {("john", "waverley"), ("mary", "ivanhoe")};   # read x y: x read y
+define sleeps = {"john"};
+define loves = {("john", "mary")};
+
+# ---- the lexicon
+entry every[pos=DET] : (e -> t) -> (e -> t) -> t =
+    (lambda (P Q) forall (lambda (x) implies (P x) (Q x)));
+entry a[pos=DET] : (e -> t) -> (e -> t) -> t =
+    (lambda (P Q) exists (lambda (y) and (P y) (Q y)));
+entry student[pos=N] : e -> t = student;
+entry book[pos=N] : e -> t = book;
+entry read[pos=V] : e -> e -> t = (lambda (x y) read x y);
+entry sleeps[pos=V] : e -> t = sleeps;
+entry loves[pos=V] : e -> e -> t = (lambda (x y) loves x y);
+entry john[pos=PN] : e = "john";
+entry mary[pos=PN] : e = "mary";
+
+# ---- toy scores (an SVO language)
+# a noun takes the restrictor hypothesis of the determiner just before it
+rule [pos=N] -0-> [kind=hyp, bslot=0] {dir=left, dist=1} = 2;
+# a determiner's restrictor is a noun after it
+rule [pos=DET] -0-> [pos=N] {dir=right} = 1;
+# subject before the verb, object after it
+rule [pos=V] -0-> [] {dir=left} = 1;
+rule [pos=V] -1-> [] {dir=right} = 1;
+# case marking, when the sentence gives it: every[case=nom] ... a[case=acc]
+rule [pos=V] -0-> [case=nom] = 2;
+rule [pos=V] -1-> [case=acc] = 2;
+# a mild preference for surface scope: every over a
+rule [word=every] -1-> [word=a] = 0.5
